@@ -190,11 +190,45 @@
     </div>`;
   }
 
+  // 画面の更新。牌の要素はできるだけ作り直さず、変わった所だけ書き換える
+  // (作り直すとマウスを乗せている牌の「浮く」アニメーションがやり直しになり、震えて見える)
   function render() {
     const G = S.G; if (!G || !G.h) return;
     const order = [1, 2, 3, 0].map(i => (S.me + i) % 4);
-    $('#table').innerHTML = `<div class="board">${centerHTML()}${order.map(layerHTML).join('')}</div>` + handAreaHTML();
-    bindHand();
+    const boardInner = centerHTML() + order.map(layerHTML).join('');
+    const handHTML = handAreaHTML();
+    const tbl = $('#table');
+    const board = tbl.querySelector(':scope > .board'), hand = tbl.querySelector(':scope > .hand-area');
+    if (!board || !hand) {
+      tbl.innerHTML = `<div class="board">${boardInner}</div>` + handHTML;
+      S.boardInner = boardInner; return;
+    }
+    if (S.boardInner !== boardInner) {
+      const overlays = [...board.querySelectorAll(':scope > .callout, :scope > .badge')];
+      board.innerHTML = boardInner; overlays.forEach(o => board.appendChild(o));
+      S.boardInner = boardInner;
+    }
+    patchHand(hand, handHTML);
+  }
+  function patchHand(hand, html) {
+    const tpl = document.createElement('template'); tpl.innerHTML = html.trim();
+    const nh = tpl.content.firstElementChild;
+    const oldT = [...hand.querySelectorAll('.hand .t')], newT = [...nh.querySelectorAll('.hand .t')];
+    const same = oldT.length === newT.length && oldT.every((e, i) => e.dataset.id === newT[i].dataset.id &&
+      !!e.closest('.drawn') === !!newT[i].closest('.drawn'));
+    if (!same) { hand.replaceWith(nh); return; }
+    oldT.forEach((e, i) => {
+      const n = newT[i];
+      if (e.className !== n.className) e.className = n.className;
+      for (const a of ['role', 'tabindex']) {
+        const v = n.getAttribute(a);
+        if (v == null) e.removeAttribute(a); else if (e.getAttribute(a) !== v) e.setAttribute(a, v);
+      }
+    });
+    for (const sel of ['.melds.mine', '#actions']) {
+      const o = hand.querySelector(sel), n = nh.querySelector(sel);
+      if (o && n && o.innerHTML !== n.innerHTML) o.innerHTML = n.innerHTML;
+    }
   }
 
   function handAreaHTML() {
@@ -271,13 +305,21 @@
     return b.join('');
   }
 
-  function bindHand() {
-    document.querySelectorAll('.hand .t.can').forEach(el => {
-      const go = () => onTile(+el.dataset.id);
-      el.addEventListener('click', go);
-      el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+  // クリック・キー操作は卓全体でまとめて受ける(要素を書き換えても効くように)
+  function bindHand() { }
+  function bindTable() {
+    const tbl = $('#table');
+    tbl.addEventListener('click', e => {
+      const t = e.target.closest('.hand .t.can');
+      if (t) return onTile(+t.dataset.id);
+      const b = e.target.closest('#actions [data-act]');
+      if (b) onAct(b.dataset.act, b.dataset);
     });
-    document.querySelectorAll('#actions [data-act]').forEach(el => el.addEventListener('click', () => onAct(el.dataset.act, el.dataset)));
+    tbl.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const t = e.target.closest('.hand .t.can');
+      if (t) { e.preventDefault(); onTile(+t.dataset.id); }
+    });
   }
   function resolve(r) {
     const pd = S.pending; if (!pd) return;
@@ -906,6 +948,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
   addEventListener('resize', fitTable);
 
   document.addEventListener('DOMContentLoaded', () => {
+    bindTable();
     fitTable();
     document.querySelectorAll('[data-idle]').forEach(el => { el.outerHTML = tileHTML(+el.dataset.idle * 4 + 1); });
     $('#freq').value = S.freq; $('#tier').value = S.tier; $('#hint').checked = S.hint;
