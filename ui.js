@@ -179,11 +179,16 @@
   function handAreaHTML() {
     const G = S.G, P = G.h.P[S.me], pd = S.pending;
     const turnReq = pd && pd.req.type === 'turn' ? pd.req : null;
+    const callReq = pd && pd.req.type === 'call' && !S.chiPick;
     const allowed = new Set();
     if (turnReq) {
       const src = S.riichiMode ? turnReq.opts.riichi : turnReq.opts.discards;
       src.forEach(id => allowed.add(id));
     }
+    // 鳴きの確認中: 手牌を押すとスキップして、その牌を次の手番で切る予約になる
+    if (callReq && !P.riichi) P.hand.forEach(id => allowed.add(id));
+    // 予約中: 予約した牌をもう一度押すと取り消し
+    if (!pd && S.reserve != null && P.hand.includes(S.reserve)) allowed.add(S.reserve);
     const hintK = S.hint && S.analysis && S.analysis.type === 'turn' ? S.analysis.bestK : -1;
     let hintUsed = false;
     const drawn = P.drawn;
@@ -191,6 +196,7 @@
     const mk = id => {
       const can = allowed.has(id);
       let cls = can ? 'can' : (turnReq ? 'no' : '');
+      if (id === S.reserve) cls += ' resv';
       if (!hintUsed && (id >> 2) === hintK && can) { cls += ' hint'; hintUsed = true; }
       return tileHTML(id, 'big ' + cls, `data-id="${id}" ${can ? 'role="button" tabindex="0"' : ''}`);
     };
@@ -209,7 +215,9 @@
   }
 
   function actionsHTML() {
-    const pd = S.pending; if (!pd) return `<span class="wait-note">${S.G.h.turn === S.me ? '' : '他家の手番'}</span>`;
+    const pd = S.pending;
+    if (!pd && S.reserve != null && S.G.h.P[S.me].hand.includes(S.reserve)) return `<span class="wait-note">次の手番で ${tileHTML(S.reserve, 'sm')} を切ります(予約中・もう一度押すと取り消し)</span>`;
+    if (!pd) return `<span class="wait-note">${S.G.h.turn === S.me ? '' : '他家の手番'}</span>`;
     const o = pd.req.opts, b = [];
     if (pd.req.type === 'turn') {
       if (S.kanPick) {
@@ -238,6 +246,7 @@
     if (o.chi.length) b.push('<button class="act" data-act="chi-open">チー</button>');
     if (o.kan) b.push('<button class="act" data-act="kan-call">カン</button>');
     b.push('<button class="act ghost" data-act="pass">スキップ</button>');
+    if (!S.G.h.P[S.me].riichi) b.push('<span class="pick-lbl">手牌を押すとスキップして、その牌を次に切ります</span>');
     return b.join('');
   }
 
@@ -252,6 +261,7 @@
   function resolve(r) {
     const pd = S.pending; if (!pd) return;
     S.pending = null; S.riichiMode = false; S.chiPick = false; S.kanPick = false;
+    if (r.type !== 'pass') S.reserve = null;
     if (coachKind === 'advice') stopCoach('(打牌したので中断)');
     const act = r.type === 'discard' ? `打${MJ.tileName(r.tile)}${r.riichi ? 'で立直' : ''}` : ({ tsumo: 'ツモ和了', ron: 'ロン', pon: 'ポン', chi: 'チー', kan: 'カン', ankan: '暗槓', kakan: '加槓', pass: 'スルー', kyuushu: '九種九牌で流局' })[r.type];
     if (act && S.convo) S.convo.push({ role: 'user', content: `[あなたの選択] ${act}${S.analysis && S.analysis.type === 'turn' && r.type === 'discard' ? ` (エンジン推奨は打${MJ.NAMES[S.analysis.bestK]})` : ''}` });
@@ -259,7 +269,10 @@
     pd.resolve(r); render();
   }
   function onTile(id) {
-    const pd = S.pending; if (!pd || pd.req.type !== 'turn') return;
+    const pd = S.pending;
+    if (!pd) { if (S.reserve === id) { S.reserve = null; render(); } return; }
+    if (pd.req.type === 'call') { S.reserve = id; return resolve({ type: 'pass' }); }
+    if (pd.req.type !== 'turn') return;
     if (S.riichiMode) return resolve({ type: 'discard', tile: id, riichi: true });
     resolve({ type: 'discard', tile: id });
   }
@@ -276,7 +289,7 @@
     if (a === 'ankan' || a === 'kakan') return resolve({ type: a, kind: +ds.k });
     if (a === 'cancel') { S.kanPick = false; S.chiPick = false; return render(); }
     if (a === 'ron') return resolve({ type: 'ron' });
-    if (a === 'pon') return resolve({ type: 'pon' });
+    if (a === 'pon') { S.reserve = null; return resolve({ type: 'pon' }); }
     if (a === 'kan-call') return resolve({ type: 'kan' });
     if (a === 'pass') return resolve({ type: 'pass' });
     if (a === 'chi-open') { if (o.chi.length === 1) return resolve({ type: 'chi', combo: o.chi[0] }); S.chiPick = true; return render(); }
@@ -573,6 +586,15 @@
     const G = S.G, P = G.h.P[seat], o = req.opts;
     // 立直後: 和了・カンがなければ自動ツモ切り
     if (req.type === 'turn' && P.riichi && !o.tsumo && !o.ankan.length) { await sleep(450); return { type: 'discard', tile: o.drawn }; }
+    if (S.reserve != null) {
+      const id = S.reserve; S.reserve = null;
+      // ツモ和了できるときは予約を使わず、いつも通り選ばせる
+      if (req.type === 'turn' && !o.tsumo && o.discards.includes(id)) {
+        render(); await sleep(400);
+        addLog(`予約していた打${MJ.tileName(id)}を切りました`);
+        return { type: 'discard', tile: id };
+      }
+    }
     return new Promise(res => { S.pending = { seat, req, resolve: res }; startAdvice(); });
   }
   async function claudeTurn(seat, req) {
@@ -618,6 +640,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     const G = S.G;
     if (S.miai) await S.miai.onEvent(G, type, d);
     if (type === 'handStart') {
+      S.reserve = null;
       S.log = []; addLog(`${G.roundName()} ${G.honba}本場 開始 ・ 親: ${G.players[G.dealer].name}`, 'head');
       S.analysis = null; $('#engine').innerHTML = engineHTML(null);
       const rk = G.ranking().indexOf(S.me) + 1;
