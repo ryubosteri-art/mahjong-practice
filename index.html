@@ -34,7 +34,7 @@
   --accent:#e0773a; --go:#3c9a82; --win:#e05a4c; --hint:#e7bb4e; color-scheme:dark}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f-ui);font-size:14px;line-height:1.55}
-.wrap{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:8px 24px;max-width:1800px;margin:0 auto}
+.wrap{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:8px 24px;margin:0 auto}
 header.bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px}
 header.bar h1{font-family:var(--f-tile);font-size:22px;margin:0;letter-spacing:.06em}
 header.bar .sub{color:var(--muted);font-size:12px}
@@ -44,7 +44,7 @@ header.bar label{display:flex;align-items:center;gap:5px;cursor:pointer}
 .layout>header.bar{grid-area:head}.layout>#table{grid-area:table}.layout>.coach{grid-area:coach}
 /* 横に余裕があるPCでは、タイトルと設定を卓の左に縦に並べる */
 @media (min-width:1200px){
-  .layout{grid-template-columns:minmax(170px,1fr) auto 340px minmax(0,1fr);grid-template-areas:"head table coach .";justify-content:stretch}
+  .layout{grid-template-columns:minmax(170px,1fr) calc(var(--bs,560px) + 24px) minmax(340px,640px);grid-template-areas:"head table coach";justify-content:stretch}
   .layout>header.bar{flex-direction:column;align-items:flex-end;text-align:right;gap:10px;position:sticky;top:8px;margin:0;padding-top:4px}
   header.bar h1{font-size:24px}
   header.bar .sub{max-width:16em;word-break:keep-all;line-height:1.7}
