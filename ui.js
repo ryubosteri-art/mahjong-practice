@@ -1,0 +1,742 @@
+// ===== UI =====
+(function () {
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const WIND = k => MJ.NAMES[k];
+  const KAN = ['一', '二', '三', '四', '五', '六', '七', '八', '九'];
+  const TYPE_LABEL = { human: 'あなた', cpu: 'CPU 標準', cpu2: 'CPU 強め', claude: 'Claude' };
+
+  const S = {
+    G: null, me: 0, pending: null, reveal: false, hint: true,
+    freq: 'every', tier: 'quick', oppTier: 'quick',
+    sample: null, sampleOK: false, adviceCtl: null, adviceKey: '',
+    resultWait: null, convo: [], speed: 500, log: [], analysis: null, riichiMode: false, chiPick: false, kanPick: false
+  };
+  try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint }); } catch (e) { }
+  const saveSettings = () => { try { localStorage.setItem('mj-settings', JSON.stringify({ freq: S.freq, tier: S.tier, hint: S.hint })); } catch (e) { } };
+
+  // ---------- 牌 ----------
+  // 筒子・索子は SVG で絵柄を描く (viewBox 30x40)
+  const FACE = {};
+  const PIN_POS = [
+    [[15, 20, 11.5, 'o']],
+    [[15, 11, 6, 'g'], [15, 29, 6, 'b']],
+    [[7.5, 8.5, 5, 'b'], [15, 20, 5, 'r'], [22.5, 31.5, 5, 'g']],
+    [[9, 11, 5.3, 'b'], [21, 11, 5.3, 'g'], [9, 29, 5.3, 'g'], [21, 29, 5.3, 'b']],
+    [[8.5, 9, 4.8, 'b'], [21.5, 9, 4.8, 'g'], [15, 20, 4.8, 'r'], [8.5, 31, 4.8, 'g'], [21.5, 31, 4.8, 'b']],
+    [[9, 8, 4.5, 'g'], [21, 8, 4.5, 'g'], [9, 21.5, 4.5, 'r'], [21, 21.5, 4.5, 'r'], [9, 32.5, 4.5, 'r'], [21, 32.5, 4.5, 'r']],
+    [[6.5, 5.5, 3.8, 'g'], [15, 9, 3.8, 'g'], [23.5, 12.5, 3.8, 'g'], [9.5, 22.5, 4.2, 'r'], [20.5, 22.5, 4.2, 'r'], [9.5, 33, 4.2, 'r'], [20.5, 33, 4.2, 'r']],
+    [[9.5, 6.5, 3.9, 'b'], [20.5, 6.5, 3.9, 'b'], [9.5, 15.5, 3.9, 'b'], [20.5, 15.5, 3.9, 'b'], [9.5, 24.5, 3.9, 'b'], [20.5, 24.5, 3.9, 'b'], [9.5, 33.5, 3.9, 'b'], [20.5, 33.5, 3.9, 'b']],
+    [[6.5, 8, 4, 'b'], [15, 8, 4, 'b'], [23.5, 8, 4, 'b'], [6.5, 20, 4, 'r'], [15, 20, 4, 'r'], [23.5, 20, 4, 'r'], [6.5, 32, 4, 'g'], [15, 32, 4, 'g'], [23.5, 32, 4, 'g']]
+  ];
+  const SOU_POS = [
+    null,
+    [[15, 11, 'g'], [15, 29, 'b']],
+    [[15, 11, 'g'], [9, 29, 'g'], [21, 29, 'g']],
+    [[9, 11, 'g'], [21, 11, 'b'], [9, 29, 'b'], [21, 29, 'g']],
+    [[8, 11, 'g'], [22, 11, 'b'], [15, 20, 'r'], [8, 29, 'b'], [22, 29, 'g']],
+    [[7, 11, 'g'], [15, 11, 'g'], [23, 11, 'g'], [7, 29, 'b'], [15, 29, 'b'], [23, 29, 'b']],
+    [[15, 7, 'r', 10], [7, 21, 'g', 10.5], [15, 21, 'g', 10.5], [23, 21, 'g', 10.5], [7, 33, 'b', 10.5], [15, 33, 'b', 10.5], [23, 33, 'b', 10.5]],
+    [[4.8, 11, 'g', 0, 12], [11.6, 11, 'g', 0, -12], [18.4, 11, 'g', 0, 12], [25.2, 11, 'g', 0, -12], [4.8, 29, 'b', 0, -12], [11.6, 29, 'b', 0, 12], [18.4, 29, 'b', 0, -12], [25.2, 29, 'b', 0, 12]],
+    [[7, 7, 'g', 10.5], [15, 7, 'r', 10.5], [23, 7, 'g', 10.5], [7, 20, 'b', 10.5], [15, 20, 'r', 10.5], [23, 20, 'b', 10.5], [7, 33, 'g', 10.5], [15, 33, 'r', 10.5], [23, 33, 'g', 10.5]]
+  ];
+  function pinSVG(n, red) {
+    if (n === 0) return `<circle cx="15" cy="20" r="12" class="fg"/><circle cx="15" cy="20" r="9.6" class="ft"/><circle cx="15" cy="20" r="8.2" class="fb"/><circle cx="15" cy="20" r="5.6" class="ft"/><circle cx="15" cy="20" r="4.2" class="fr"/><circle cx="15" cy="20" r="1.6" class="ft"/>`
+      + [0, 45, 90, 135, 180, 225, 270, 315].map(d => `<circle cx="${(15 + 6.9 * Math.cos(d * Math.PI / 180)).toFixed(2)}" cy="${(20 + 6.9 * Math.sin(d * Math.PI / 180)).toFixed(2)}" r=".7" class="ft"/>`).join('');
+    return PIN_POS[n].map(([x, y, r, c]) => { const cl = red ? 'r' : c; return `<circle cx="${x}" cy="${y}" r="${r}" class="f${cl}"/><circle cx="${x}" cy="${y}" r="${(r * .58).toFixed(2)}" class="ft"/><circle cx="${x}" cy="${y}" r="${(r * .28).toFixed(2)}" class="f${cl}"/>`; }).join('');
+  }
+  function stick(x, y, c, h = 13, rot = 0) {
+    const t = y - h / 2;
+    return `<g transform="rotate(${rot} ${x} ${y})"><rect x="${x - 2.6}" y="${t}" width="5.2" height="${h}" rx="2.2" class="f${c}"/><rect x="${x - 2.6}" y="${y - .5}" width="5.2" height="1" class="ft"/><rect x="${x - .5}" y="${t + 1.2}" width="1" height="${h / 2 - 2}" class="ft" opacity=".55"/><rect x="${x - .5}" y="${y + .9}" width="1" height="${h / 2 - 2}" class="ft" opacity=".55"/></g>`;
+  }
+  function souSVG(n, red) {
+    if (n === 0) {
+      // 一索: 鳥
+      return `<path d="M15 25 C8 30 5 36 6 39 C10 36 12 33 15 30 C18 33 20 36 24 39 C25 36 22 30 15 25Z" class="fb"/>
+        <path d="M15 27 C11 31 10 35 11 38 C13 35 14 33 15 31 C16 33 17 35 19 38 C20 35 19 31 15 27Z" class="fr"/>
+        <ellipse cx="15" cy="21" rx="6.2" ry="7.5" class="fg"/><ellipse cx="15" cy="22.5" rx="3" ry="4.5" class="ft" opacity=".5"/>
+        <circle cx="15" cy="11" r="4.3" class="fg"/><circle cx="16.4" cy="10.2" r="1.1" class="ft"/><circle cx="16.6" cy="10.2" r=".5" class="fk"/>
+        <path d="M18.8 11 L23 12.2 L18.8 13.2Z" class="fy"/><path d="M13 7.2 C12.5 4 14 2.5 15.5 2 C15 3.5 16.5 4.5 15.8 7Z" class="fr"/>`;
+    }
+    return SOU_POS[n].map(([x, y, c, h, rot]) => stick(x, y, red ? 'r' : c, h || 13, rot || 0)).join('');
+  }
+  function faceSVG(k, red) {
+    const key = k + (red ? 'r' : '');
+    if (!FACE[key]) {
+      const n = k % 9, inner = k < 18 ? pinSVG(n, red) : souSVG(n, red);
+      FACE[key] = `<svg class="face" viewBox="0 0 30 40" aria-hidden="true">${inner}</svg>`;
+    }
+    return FACE[key];
+  }
+  function tileHTML(id, cls = '', attrs = '') {
+    if (id == null || id < 0) return `<span class="t back ${cls}" ${attrs}></span>`;
+    const k = id >> 2, red = MJ.isRed(id), rc = red ? ' red' : '';
+    if (k < 9) return `<span class="t s-m${rc} ${cls}" ${attrs} title="${MJ.tileName(id)}"><b>${KAN[k]}</b><i>萬</i></span>`;
+    if (k < 27) return `<span class="t s-${k < 18 ? 'p' : 's'}${rc} ${cls}" ${attrs} title="${MJ.tileName(id)}">${faceSVG(k, red)}</span>`;
+    const g = MJ.NAMES[k];
+    return `<span class="t hon h${k} ${cls}" ${attrs} title="${g}"><b>${k === 31 ? '' : g}</b></span>`;
+  }
+  window.__tileHTML = tileHTML;
+  const kindHTML = (k, cls = '') => tileHTML(k * 4 + 3, cls);
+  const kindsText = ks => ks.map(k => MJ.NAMES[k]).join(' ');
+
+  // ---------- 表示ヘルパー ----------
+  const rel = s => (s - S.me + 4) % 4; // 0自分 1下家 2対面 3上家
+  const RELNAME = ['自分', '下家', '対面', '上家'];
+  function seatLabel(s) { const G = S.G; return `${WIND(G.seatWind(s))}家 ${G.players[s].name}`; }
+  function addLog(text, cls = '') { S.log.push({ text, cls }); if (S.log.length > 200) S.log.shift(); renderLog(); }
+
+  const yk = (inner, cls = '') => `<span class="yk ${cls}">${inner}</span>`;
+  function meldHTML(m, owner) {
+    if (m.type === 'ankan') return `<span class="meld">${tileHTML(-1)}${tileHTML(m.tiles[1])}${tileHTML(m.tiles[2])}${tileHTML(-1)}</span>`;
+    const r = (m.from - owner + 4) % 4; // 1下家 2対面 3上家
+    const tiles = m.tiles.filter(id => id !== m.called && id !== m.added);
+    const calledEl = m.added != null ? yk(tileHTML(m.added) + tileHTML(m.called), 'dbl') : yk(tileHTML(m.called));
+    const parts = tiles.map(id => tileHTML(id));
+    const pos = r === 3 ? 0 : r === 2 ? 1 : parts.length;
+    parts.splice(pos, 0, calledEl);
+    return `<span class="meld">${parts.join('')}</span>`;
+  }
+  function riverHTML(s) {
+    const h = S.G.h, P = h.P[s], rows = [];
+    P.river.forEach((r, i) => {
+      const last = h.last && h.last.seat === s && i === P.river.length - 1 ? ' last' : '';
+      const el = tileHTML(r.id, (r.called ? 'gone ' : '') + (r.tsumogiri ? 'tg' : '') + last);
+      (rows[Math.min(3, Math.floor(i / 6))] = rows[Math.min(3, Math.floor(i / 6))] || []).push(r.riichi ? yk(el) : el);
+    });
+    return rows.map(r => `<div class="rrow">${r.join('')}</div>`).join('');
+  }
+  function layerHTML(s) {
+    const G = S.G, h = G.h, P = h.P[s], p = G.players[s], r = rel(s);
+    const turn = h.turn === s ? ' turn' : '';
+    const stick = P.riichi ? '<span class="stick" title="立直"></span>' : '';
+    let edge = '';
+    if (r !== 0) {
+      const ids = P.hand.slice();
+      const showDrawn = P.drawn != null && h.turn === s && ids.includes(P.drawn);
+      const body = showDrawn ? ids.filter(id => id !== P.drawn) : ids;
+      const t = id => S.reveal ? tileHTML(id) : tileHTML(-1);
+      edge = `<div class="edge"><span class="hand-s">${body.map(t).join('')}${showDrawn ? `<span class="dgap"></span>${t(P.drawn)}` : ''}</span><span class="melds-s">${P.melds.map(m => meldHTML(m, s)).join('')}</span></div>`;
+    }
+    return `<div class="layer r${r}">
+      <div class="plate${turn}"><span class="wind">${WIND(G.seatWind(s))}</span><span class="pn">${esc(p.name)}</span><span class="sc">${p.score.toLocaleString()}</span>${stick}</div>
+      <div class="riv">${riverHTML(s)}</div>${edge}</div>`;
+  }
+  function centerHTML() {
+    const G = S.G, h = G.h;
+    const inds = [0, 1, 2, 3, 4].map(i => tileHTML(i < h.doraCount ? h.doraInds[i] : -1)).join('');
+    return `<div class="cbox">
+      <div class="rname">${G.roundName()}</div>
+      <div class="rmeta">${G.honba}本場 ・ 供託${G.kyotaku}</div>
+      <div class="inds" title="ドラ表示牌">${inds}</div>
+      <div class="wall">残り <b>${h.wall.length}</b></div>
+    </div>`;
+  }
+
+  function render() {
+    const G = S.G; if (!G || !G.h) return;
+    const order = [1, 2, 3, 0].map(i => (S.me + i) % 4);
+    $('#table').innerHTML = `<div class="board">${centerHTML()}${order.map(layerHTML).join('')}</div>` + handAreaHTML();
+    bindHand();
+  }
+
+  function handAreaHTML() {
+    const G = S.G, P = G.h.P[S.me], pd = S.pending;
+    const turnReq = pd && pd.req.type === 'turn' ? pd.req : null;
+    const allowed = new Set();
+    if (turnReq) {
+      const src = S.riichiMode ? turnReq.opts.riichi : turnReq.opts.discards;
+      src.forEach(id => allowed.add(id));
+    }
+    const hintK = S.hint && S.analysis && S.analysis.type === 'turn' ? S.analysis.bestK : -1;
+    let hintUsed = false;
+    const drawn = P.drawn;
+    const body = P.hand.filter(id => id !== drawn);
+    const mk = id => {
+      const can = allowed.has(id);
+      let cls = can ? 'can' : (turnReq ? 'no' : '');
+      if (!hintUsed && (id >> 2) === hintK && can) { cls += ' hint'; hintUsed = true; }
+      return tileHTML(id, 'big ' + cls, `data-id="${id}" ${can ? 'role="button" tabindex="0"' : ''}`);
+    };
+    // ヒントはツモ牌優先で付ける
+    let drawnHTML = '';
+    if (drawn != null && P.hand.includes(drawn)) {
+      if ((drawn >> 2) === hintK && allowed.has(drawn)) { hintUsed = true; drawnHTML = tileHTML(drawn, 'big can hint', `data-id="${drawn}" role="button" tabindex="0"`); }
+    }
+    const bodyHTML = body.map(mk).join('');
+    if (drawn != null && P.hand.includes(drawn) && !drawnHTML) drawnHTML = mk(drawn);
+    return `<div class="hand-area">
+      <div class="hand-row"><div class="hand">${bodyHTML}${drawnHTML ? `<span class="drawn">${drawnHTML}</span>` : ''}</div>
+      <div class="melds mine">${P.melds.map(m => meldHTML(m, S.me)).join('')}</div></div>
+      <div class="actions" id="actions">${actionsHTML()}</div>
+    </div>`;
+  }
+
+  function actionsHTML() {
+    const pd = S.pending; if (!pd) return `<span class="wait-note">${S.G.h.turn === S.me ? '' : '他家の手番'}</span>`;
+    const o = pd.req.opts, b = [];
+    if (pd.req.type === 'turn') {
+      if (S.kanPick) {
+        b.push('<span class="pick-lbl">カンする牌:</span>');
+        o.ankan.forEach(k => b.push(`<button class="act" data-act="ankan" data-k="${k}">${kindHTML(k, 'sm')} 暗槓</button>`));
+        o.kakan.forEach(k => b.push(`<button class="act" data-act="kakan" data-k="${k}">${kindHTML(k, 'sm')} 加槓</button>`));
+        b.push('<button class="act ghost" data-act="cancel">戻る</button>');
+        return b.join('');
+      }
+      if (o.tsumo) b.push('<button class="act win" data-act="tsumo">ツモ</button>');
+      if (o.riichi.length) b.push(`<button class="act rch ${S.riichiMode ? 'on' : ''}" data-act="riichi">${S.riichiMode ? '立直: 切る牌を選択' : '立直'}</button>`);
+      if (o.ankan.length || o.kakan.length) b.push('<button class="act" data-act="kan">カン</button>');
+      if (o.kyuushu) b.push('<button class="act" data-act="kyuushu">九種九牌</button>');
+      if (!b.length) b.push('<span class="wait-note">切る牌を選んでください</span>');
+      return b.join('');
+    }
+    if (S.chiPick) {
+      b.push('<span class="pick-lbl">チーの組合せ:</span>');
+      o.chi.forEach((cb, i) => b.push(`<button class="act" data-act="chi" data-i="${i}">${tileHTML(cb[0], 'sm')}${tileHTML(cb[1], 'sm')}</button>`));
+      b.push('<button class="act ghost" data-act="cancel">戻る</button>');
+      return b.join('');
+    }
+    b.push(`<span class="call-tile">${seatLabel(o.from)}の ${tileHTML(o.tile, 'sm')}</span>`);
+    if (o.ron) b.push('<button class="act win" data-act="ron">ロン</button>');
+    if (o.pon) b.push('<button class="act" data-act="pon">ポン</button>');
+    if (o.chi.length) b.push('<button class="act" data-act="chi-open">チー</button>');
+    if (o.kan) b.push('<button class="act" data-act="kan-call">カン</button>');
+    b.push('<button class="act ghost" data-act="pass">スキップ</button>');
+    return b.join('');
+  }
+
+  function bindHand() {
+    document.querySelectorAll('.hand .t.can').forEach(el => {
+      const go = () => onTile(+el.dataset.id);
+      el.addEventListener('click', go);
+      el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+    });
+    document.querySelectorAll('#actions [data-act]').forEach(el => el.addEventListener('click', () => onAct(el.dataset.act, el.dataset)));
+  }
+  function resolve(r) {
+    const pd = S.pending; if (!pd) return;
+    S.pending = null; S.riichiMode = false; S.chiPick = false; S.kanPick = false;
+    if (coachKind === 'advice') stopCoach('(打牌したので中断)');
+    const act = r.type === 'discard' ? `打${MJ.tileName(r.tile)}${r.riichi ? 'で立直' : ''}` : ({ tsumo: 'ツモ和了', ron: 'ロン', pon: 'ポン', chi: 'チー', kan: 'カン', ankan: '暗槓', kakan: '加槓', pass: 'スルー', kyuushu: '九種九牌で流局' })[r.type];
+    if (act && S.convo) S.convo.push({ role: 'user', content: `[あなたの選択] ${act}${S.analysis && S.analysis.type === 'turn' && r.type === 'discard' ? ` (エンジン推奨は打${MJ.NAMES[S.analysis.bestK]})` : ''}` });
+    $('#ask').disabled = true;
+    pd.resolve(r); render();
+  }
+  function onTile(id) {
+    const pd = S.pending; if (!pd || pd.req.type !== 'turn') return;
+    if (S.riichiMode) return resolve({ type: 'discard', tile: id, riichi: true });
+    resolve({ type: 'discard', tile: id });
+  }
+  function onAct(a, ds) {
+    const pd = S.pending; if (!pd) return;
+    const o = pd.req.opts;
+    if (a === 'tsumo') return resolve({ type: 'tsumo' });
+    if (a === 'kyuushu') return resolve({ type: 'kyuushu' });
+    if (a === 'riichi') { S.riichiMode = !S.riichiMode; return render(); }
+    if (a === 'kan') {
+      if (o.ankan.length + o.kakan.length === 1) return resolve(o.ankan.length ? { type: 'ankan', kind: o.ankan[0] } : { type: 'kakan', kind: o.kakan[0] });
+      S.kanPick = true; return render();
+    }
+    if (a === 'ankan' || a === 'kakan') return resolve({ type: a, kind: +ds.k });
+    if (a === 'cancel') { S.kanPick = false; S.chiPick = false; return render(); }
+    if (a === 'ron') return resolve({ type: 'ron' });
+    if (a === 'pon') return resolve({ type: 'pon' });
+    if (a === 'kan-call') return resolve({ type: 'kan' });
+    if (a === 'pass') return resolve({ type: 'pass' });
+    if (a === 'chi-open') { if (o.chi.length === 1) return resolve({ type: 'chi', combo: o.chi[0] }); S.chiPick = true; return render(); }
+    if (a === 'chi') return resolve({ type: 'chi', combo: o.chi[+ds.i] });
+  }
+
+  // ---------- 局面テキスト (Claude用) ----------
+  function stateText(seat) {
+    const G = S.G, h = G.h, P = h.P[seat];
+    const rk = G.ranking();
+    const lines = [];
+    lines.push(`局: ${G.roundName()} ${G.honba}本場 / 供託 ${G.kyotaku * 1000}点 / 残り山 ${h.wall.length}枚 / ${G.length === 1 ? '東風戦: 東4局がオーラス(30000点未満なら南入)' : '東南戦: 南4局がオーラス(30000点未満なら西入)'}`);
+    lines.push(`ドラ表示牌: ${G.doraInds().map(MJ.tileName).join(' ')} → ドラ: ${G.doraInds().map(id => MJ.NAMES[MJ.nextDora(id >> 2)]).join(' ')} (赤5は各1枚)`);
+    lines.push('点数: ' + [0, 1, 2, 3].map(i => (seat + i) % 4).map(s => `${s === seat ? 'あなた' : RELNAME[(s - seat + 4) % 4]}(${WIND(G.seatWind(s))}家${G.dealer === s ? '・親' : ''}) ${G.players[s].score}点 ${rk.indexOf(s) + 1}位`).join(' / '));
+    lines.push('河 (古い順, *=立直宣言牌, ~=ツモ切り, [鳴]=鳴かれた):');
+    for (let i = 0; i < 4; i++) {
+      const s = (seat + i) % 4, Q = h.P[s];
+      const rv = Q.river.map(r => (r.riichi ? '*' : '') + MJ.tileName(r.id) + (r.tsumogiri ? '~' : '') + (r.called ? '[鳴]' : '')).join(' ') || '(なし)';
+      const ml = Q.melds.map(m => ({ chi: 'チー', pon: 'ポン', minkan: '明槓', kakan: '加槓', ankan: '暗槓' }[m.type]) + ' ' + MJ.sortIds(m.tiles).map(MJ.tileName).join('')).join(', ');
+      lines.push(` ${i === 0 ? 'あなた' : RELNAME[i]}(${WIND(G.seatWind(s))}家)${Q.riichi ? ` 【立直中 ${Q.riichiTurn + 1}巡目】` : ''}: ${rv}${ml ? ' / 副露: ' + ml : ''}`);
+    }
+    const hand = P.hand.filter(id => id !== P.drawn);
+    lines.push(`あなたの手牌: ${MJ.sortIds(hand).map(MJ.tileName).join(' ')}${P.drawn != null ? ` / ツモ: ${MJ.tileName(P.drawn)}` : ''}${P.melds.length ? ` / 副露 ${P.melds.length}組` : ''}`);
+    lines.push(`あなたの自風: ${WIND(G.seatWind(seat))} / 場風: ${WIND(G.roundWind())}`);
+    return lines.join('\n');
+  }
+
+  // ---------- エンジン解析 ----------
+  function analyzeTurn(seat, o) {
+    const G = S.G, P = G.h.P[seat], vis = G.visible(seat);
+    const allowed = new Set(o.discards.map(MJ.kindOf));
+    const an = MJ.analyze(P.hand, P.melds.length, vis).filter(a => allowed.has(a.k));
+    const threats = MJ.threatsOf(G, seat);
+    an.forEach(a => a.d = threats.length ? MJ.maxDanger(G, seat, a.k, threats) : null);
+    const cpu = MJ.cpuDecide(G, seat, { type: 'turn', opts: o }, true);
+    const bestK = cpu.type === 'discard' ? cpu.tile >> 2 : an[0].k;
+    const tenpai = [];
+    for (const a of an.filter(a => a.sh === 0)) {
+      const id = MJ.pickId(P.hand, a.k, P.drawn);
+      const h13 = P.hand.filter(x => x !== id);
+      const canR = o.riichi.includes(id);
+      const wv = MJ.waitValues(G, seat, h13, false), wr = canR ? MJ.waitValues(G, seat, h13, true) : null;
+      tenpai.push({ k: a.k, canR, waits: wv, waitsR: wr });
+    }
+    return { type: 'turn', an, threats, bestK, cpu, sh: an[0].sh, tenpai, tsumo: o.tsumo };
+  }
+  function analyzeCall(seat, o) {
+    const G = S.G, e = MJ.callEval(G, seat, o);
+    const cpu = MJ.cpuDecide(G, seat, { type: 'call', opts: o }, true);
+    return { type: 'call', e, cpu, o, threats: MJ.threatsOf(G, seat) };
+  }
+  // 和了結果 → 「立直・平和・ドラ1」のような役の一覧
+  function yakuStr(r) {
+    if (!r) return '役なし';
+    if (r.yakuman.length) return r.yakuman.map(y => y.name).join('・');
+    return r.yaku.map(y => y.name).concat(r.dora ? ['ドラ' + r.dora] : [], r.aka ? ['赤' + r.aka] : [], r.ura ? ['裏' + r.ura] : []).join('・');
+  }
+  const ptsStr = r => r.yakuman.length ? r.limit : `${r.fu}符${r.han}飜${r.limit ? ' ' + r.limit : ''}`;
+  // 待ちの中で一番よく出る役構成を代表として表示
+  function waitYaku(ws) {
+    const w = ws.find(x => x.rem > 0 && x.ronInfo) || ws.find(x => x.ronInfo);
+    return w ? yakuStr(w.ronInfo) : '役なし';
+  }
+  function wyHTML(ws) {
+    const y = waitYaku(ws);
+    return y === '役なし' ? '役なし <span class="muted">(ロンできない・ツモなら門前清自摸和)</span>' : `${y} <b>${rangeTxt(ws, 'ron')}</b>`;
+  }
+  const shTxt = s => s < 0 ? '和了' : s === 0 ? '聴牌' : s + '向聴';
+  const yakuTxt = y => ({ yakuhai: '役牌', 'yakuhai-pair': '役牌対子あり', tanyao: 'タンヤオ', honitsu: '混一色' }[y] || '役なし');
+  function rangeTxt(ws, key) {
+    const v = ws.filter(w => w.rem > 0).map(w => w[key]).filter(x => x > 0);
+    if (!v.length) return ws.some(w => w[key] > 0) ? '(残り0枚)' : '役なし';
+    const lo = Math.min(...v), hi = Math.max(...v);
+    return lo === hi ? `${lo}` : `${lo}〜${hi}`;
+  }
+
+  function engineHTML(A) {
+    if (!A) return '<p class="muted">あなたの手番になると解析を表示します。</p>';
+    if (A.type === 'turn') {
+      const rows = A.an.slice(0, 6).map(a => `<tr class="${a.k === A.bestK ? 'best' : ''}"><td>${kindHTML(a.k, 'sm')}</td><td>${shTxt(a.sh)}</td><td class="num">${a.uk}枚</td><td class="uk">${a.ukKinds.slice(0, 8).map(k => MJ.NAMES[k]).join(' ')}${a.ukKinds.length > 8 ? ' …' : ''}</td>${A.threats.length ? `<td><span class="dg d${a.d === 0 ? 0 : a.d <= 2 ? 1 : a.d <= 4 ? 2 : a.d <= 7 ? 3 : 4}">${MJ.dangerLabel(a.d)}</span></td>` : ''}</tr>`).join('');
+      let ten = '';
+      if (A.tenpai.length) {
+        ten = '<div class="tenpai">' + A.tenpai.slice(0, 3).map(t => `<div>打${MJ.NAMES[t.k]} → 待ち ${t.waits.map(w => `${MJ.NAMES[w.k]}(${w.rem})`).join(' ')}<div class="wy"><span class="lbl">ダマ</span> ${wyHTML(t.waits)}</div>${t.canR ? `<div class="wy"><span class="lbl r">立直</span> ${wyHTML(t.waitsR)} <span class="muted">(裏なし)</span></div>` : ''}</div>`).join('') + '</div>';
+      }
+      return `<div class="eng-sum"><b>${shTxt(A.sh)}</b>${A.threats.length ? `<span class="chip rch">立直者: ${A.threats.map(s => RELNAME[rel(s)]).join('・')}</span>` : ''}${A.tsumo ? '<span class="chip win">ツモ和了可能</span>' : ''}</div>${A.tsumo ? `<div class="wy">ツモ: ${yakuStr(A.tsumo)} <b>${ptsStr(A.tsumo)}</b></div>` : ''}
+      <table class="eng"><thead><tr><th>打牌</th><th>向聴</th><th>受入</th><th>有効牌</th>${A.threats.length ? '<th>安全度</th>' : ''}</tr></thead><tbody>${rows}</tbody></table>${ten}`;
+    }
+    const e = A.e, o = A.o, L = [];
+    L.push(`<div class="eng-sum"><b>鳴き判断</b> ${tileHTML(o.tile, 'sm')} <span class="muted">現在 ${shTxt(e.cur)}</span></div>`);
+    if (o.ron) L.push(`<div class="wy">ロン可能: ${yakuStr(o.ron)} <b>${ptsStr(o.ron)}</b></div>`);
+    const notes = x => `<ul class="cnotes">${x.notes.map(n => `<li class="${/不可|確定しない/.test(n) ? 'ng' : /確定|可能$/.test(n) ? 'ok' : ''}">${esc(n)}</li>`).join('')}</ul>`;
+    if (e.pon) L.push(`<div class="copt"><b>ポン</b> → ${shTxt(e.pon.sh)}${notes(e.pon)}</div>`);
+    e.chi.forEach(c => L.push(`<div class="copt"><b>チー</b> ${c.meld.map(k => kindHTML(k, 'sm')).join('')} → ${shTxt(c.sh)}${notes(c)}</div>`));
+    L.push(`<div class="muted">エンジン推奨: ${cpuCallTxt(A.cpu)}</div>`);
+    return L.join('');
+  }
+  const cpuCallTxt = c => c.type === 'pass' ? 'スルー' : ({ ron: 'ロン', pon: 'ポン', chi: 'チー', kan: 'カン' }[c.type]);
+
+  function localComment(A) {
+    if (A.type === 'turn') {
+      if (A.tsumo) return 'おすすめ: ツモ！';
+      const b = A.an.find(a => a.k === A.bestK) || A.an[0];
+      const t = A.tenpai.find(t => t.k === b.k);
+      let s = `おすすめ: 打${MJ.NAMES[b.k]}${t && t.canR ? 'で立直' : ''}\n・${shTxt(b.sh)}、受入れ ${b.uk}枚`;
+      if (A.threats.length) s += `\n・立直者あり。打${MJ.NAMES[b.k]}は${MJ.dangerLabel(b.d)}`;
+      return s;
+    }
+    return `おすすめ: ${cpuCallTxt(A.cpu)}`;
+  }
+
+  function engineLinesForPrompt(A) {
+    if (A.type === 'turn') {
+      const L = [`現在の向聴: ${shTxt(A.sh)}`, '打牌候補 (打牌後の向聴 / 受入枚数 / 有効牌' + (A.threats.length ? ' / 立直者への安全度' : '') + '):'];
+      A.an.slice(0, 6).forEach(a => L.push(` 打${MJ.NAMES[a.k]}: ${shTxt(a.sh)} / ${a.uk}枚 / ${kindsText(a.ukKinds.slice(0, 10))}${a.d != null ? ' / ' + MJ.dangerLabel(a.d) : ''}`));
+      A.tenpai.slice(0, 3).forEach(t => L.push(` 打${MJ.NAMES[t.k]}で聴牌: 待ち ${t.waits.map(w => MJ.NAMES[w.k] + '(残' + w.rem + ')').join(' ')} / ダマ: 役 ${waitYaku(t.waits)} ロン ${rangeTxt(t.waits, 'ron')}点${t.canR ? ` / 立直: 役 ${waitYaku(t.waitsR)} ロン ${rangeTxt(t.waitsR, 'ron')}点(裏ドラ抜き)` : ' / 立直不可'}`));
+      L.push(`エンジンの推奨打牌: 打${MJ.NAMES[A.bestK]}`);
+      return L.join('\n');
+    }
+    const e = A.e, o = A.o, L = [`鳴き前: ${shTxt(e.cur)}`];
+    if (o.ron) L.push(`ロン可能: ${yakuStr(o.ron)} ${ptsStr(o.ron)}`);
+    if (e.pon) L.push(`ポンした場合: 最善打牌後 ${shTxt(e.pon.sh)} / 役判定: ${e.pon.notes.join(' / ')}`);
+    e.chi.forEach(c => L.push(`チー(${c.meld.map(k => MJ.NAMES[k]).join('')}を晒す)した場合: ${shTxt(c.sh)} / 役判定: ${c.notes.join(' / ')}`));
+    if (o.kan) L.push('大明槓も可能');
+    L.push(`エンジン推奨: ${cpuCallTxt(A.cpu)}`);
+    return L.join('\n');
+  }
+
+  function shouldAutoAsk(A) {
+    if (!S.sampleOK || S.freq === 'manual') return false;
+    if (S.freq === 'every') return true;
+    if (A.type === 'call') return true;
+    return A.tenpai.length > 0 || A.threats.length > 0 || A.sh <= 1;
+  }
+
+  // Claudeの鳴き推奨がエンジンの役判定と食い違うときに注記する
+  function callCheck(A, text) {
+    if (!A || A.type !== 'call') return '';
+    const first = text.split('\n')[0];
+    const opts = /チー/.test(first) ? A.e.chi : /ポン/.test(first) && A.e.pon ? [A.e.pon] : [];
+    if (!opts.length) return '';
+    const warn = [];
+    if (opts.every(x => !x.yaku)) warn.push('この鳴きは役が確定しません');
+    if (/タンヤオ|断幺/.test(text) && opts.every(x => x.notes.some(n => n.startsWith('タンヤオ不可')))) warn.push(opts[0].notes.find(n => n.startsWith('タンヤオ不可')));
+    return warn.length ? '\n\n⚠ エンジン判定: ' + warn.join(' / ') : '';
+  }
+
+  // ---------- 質問チャット ----------
+  // 色ごとの枚数と、ホンイツ/チンイツ・七対子の向聴目安
+  function handFacts(seat) {
+    const G = S.G, P = G.h.P[seat], f = P.melds.length;
+    const c = MJ.counts(P.hand), meldK = P.melds.flatMap(m => m.tiles.map(MJ.kindOf));
+    const tot = c.slice(); meldK.forEach(k => tot[k]++);
+    const sum = (a, b) => { let n = 0; for (let k = a; k < b; k++) n += tot[k]; return n; };
+    const L = [`色別枚数(手牌+副露): 萬子${sum(0, 9)} 筒子${sum(9, 18)} 索子${sum(18, 27)} 字牌${sum(27, 34)}`];
+    const full = P.hand.length % 3 === 2;
+    const sh = cc => { let b = MJ.shanten(cc, f); if (full) { b = 9; for (let k = 0; k < 34; k++) if (cc[k]) { cc[k]--; b = Math.min(b, MJ.shanten(cc, f)); cc[k]++; } } return b; };
+    L.push(`通常の向聴(最善打牌後): ${sh(c.slice())}`);
+    ['萬子', '筒子', '索子'].forEach((nm, i) => {
+      const s0 = i * 9;
+      if (meldK.some(k => k < 27 && (k < s0 || k >= s0 + 9))) { L.push(`${nm}ホンイツ: 不可(他色を副露済み)`); return; }
+      const ch = c.slice(); for (let k = 0; k < 27; k++) if (k < s0 || k >= s0 + 9) ch[k] = 0;
+      const other = sum(0, 27) - sum(s0, s0 + 9);
+      const ci = ch.slice(); for (let k = 27; k < 34; k++) ci[k] = 0;
+      const chinOK = !meldK.some(k => k >= 27);
+      L.push(`${nm}ホンイツ: 他色${other}枚を切る必要 / 他色を全部切った場合の向聴目安 ${MJ.shanten(ch, f)}${chinOK ? ` / チンイツ目安 ${MJ.shanten(ci, f)}` : ''}`);
+    });
+    if (f === 0) { const cc = c.slice(); let pairs = 0, kinds = 0; for (let k = 0; k < 34; k++) { if (cc[k]) kinds++; if (cc[k] >= 2) pairs++; } L.push(`七対子: 対子${pairs}組`); }
+    else L.push('副露あり: 立直・七対子・門前役は不可。ホンイツは喰い下がり(2飜)');
+    L.push('※向聴目安は「その色+字牌以外を引き直す前提」の理論値。実際は有効牌の残り枚数や巡目も考慮すること');
+    return L.join('\n');
+  }
+  // ---------- 相談 (自動コメントと質問をひとつの会話にまとめる) ----------
+  const COACH_RULES = `あなたは麻雀の上級者コーチで、プレイヤーの対局を横で見ながら会話して一緒に練習している。ルールは雀魂の段位戦準拠(四人打ち, 赤ドラ3枚, 喰いタンあり, 後付けあり, 25000点持ち30000点返し)。
+- 毎回、最新の局面とエンジン解析が添付される。過去のやり取りは前の局面の話なので、局面が変わっていれば最新の局面を優先する。自分の前の助言と矛盾するなら、どう状況が変わったかを一言添える
+- 向聴数・受入枚数・役の成否はエンジンの値を正とする(么九牌=1・9・字牌を晒したらタンヤオ不可、など役の条件を必ず守る)。役が確定しない鳴きは明確な理由がない限り勧めない
+- 結論を1行目に書き、理由は「・」で2〜4行。必要なら具体的な打牌順(例: 打1p→打9s)も示す
+- 日本語のくだけた口調。前置き・挨拶・まとめは不要。最大8行`;
+  const DENIED = ['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'];
+  let coachCtl = null, coachKind = '', coachEl = null;
+  function msgAdd(cls, text, meta) {
+    const think = /thinking/.test(cls); const el = document.createElement('div'); el.className = 'msg ' + cls.replace('thinking', '').trim();
+    if (meta) { const m = document.createElement('div'); m.className = 'meta'; m.textContent = meta; el.appendChild(m); }
+    const body = document.createElement('div'); body.className = 'body' + (think ? ' thinking' : ''); body.textContent = text; el.appendChild(body);
+    const log = $('#chat-log'); log.appendChild(el); log.scrollTop = log.scrollHeight;
+    return body;
+  }
+  function junme() { return S.G.h.P[S.me].river.length + 1; }
+  function postEvent(text, toModel = true) {
+    msgAdd('sys', text);
+    if (toModel) S.convo.push({ role: 'user', content: '[出来事] ' + text });
+  }
+  function stopCoach(note) {
+    if (!coachCtl) return;
+    coachCtl.abort(); coachCtl = null;
+    if (coachEl && note) { coachEl.textContent = (coachEl.textContent === '考え中…' ? '' : coachEl.textContent + '\n') + note; coachEl.classList.remove('thinking'); }
+  }
+  function adviceTask(A, o) {
+    if (A.type === 'turn') return {
+      meta: `${S.G.roundName()} ${junme()}巡目 ・ 打牌`,
+      task: `【お願い】次の打牌について助言して。${o.riichi.length ? '立直も可能(立直かダマかも判断して)。' : ''}${o.tsumo ? 'ツモ和了も可能。' : ''}${o.kyuushu ? '九種九牌で流局も可能。' : ''}
+1行目は「おすすめ: 打○○」(立直なら「打○○で立直」、聴牌ダマなら「打○○でダマ」、和了なら「ツモ」)。続けて「・」で理由を2〜4行(牌効率/打点/点数状況/場況・安全度のうち重要なもの)。エンジンと違う牌を選ぶなら理由を書く。最大6行。`
+    };
+    const opts = [o.ron && 'ロン', o.pon && 'ポン', o.chi.length && 'チー', o.kan && 'カン'].filter(Boolean).join('/');
+    return {
+      meta: `${S.G.roundName()} ・ 鳴き判断 (${RELNAME[rel(o.from)]}の${MJ.tileName(o.tile)})`,
+      task: `【お願い】${RELNAME[rel(o.from)]}が ${MJ.tileName(o.tile)} を打牌した。あなたは ${opts} が可能。鳴くべきか助言して。
+1行目は「おすすめ: ポン(打○○)」「おすすめ: チー(○○○)」「おすすめ: ロン」「おすすめ: スルー」のどれか。続けて「・」で理由を2〜3行(速度・打点・役の有無・点数状況・守備)。最大5行。`
+    };
+  }
+  async function coach(kind, q) {
+    const G = S.G;
+    if (!G || !G.h) { msgAdd('a', '対局が始まってから話しかけてね。'); return; }
+    if (!S.sampleOK) { msgAdd('a', 'Claudeを呼び出せない状態なので、エンジン解析だけ表示しています。'); return; }
+    const pd = S.pending, A = pd && S.analysis ? S.analysis : null;
+    if (kind === 'advice' && !A) return;
+    stopCoach('(中断)');
+    const ctl = coachCtl = new AbortController(); coachKind = kind;
+    let meta, task, compact;
+    if (kind === 'advice') {
+      ({ meta, task } = adviceTask(A, pd.req.opts));
+      const P = G.h.P[S.me];
+      compact = `[${meta}の相談] 手牌: ${MJ.sortIds(P.hand.filter(id => id !== P.drawn)).map(MJ.tileName).join(' ')}${P.drawn != null ? ' ツモ ' + MJ.tileName(P.drawn) : ''}`;
+    } else {
+      meta = `${G.roundName()} ${junme()}巡目`;
+      msgAdd('q', q);
+      task = `【プレイヤーの発言】\n${q}`;
+      compact = `[${meta}] ${q}`;
+    }
+    const el = coachEl = msgAdd('a thinking', '考え中…', meta);
+    const callNote = pd && pd.req.type === 'call' ? `\n(今は${RELNAME[rel(pd.req.opts.from)]}の${MJ.tileName(pd.req.opts.tile)}に対する鳴き判断の場面)` : '';
+    const ctx = `【現在の局面】\n${stateText(S.me)}\n\n【エンジン解析】\n${handFacts(S.me)}${A ? '\n' + engineLinesForPrompt(A) : ''}${callNote}\n\n${task}`;
+    const turns = [{ role: 'user', content: COACH_RULES }, ...S.convo.slice(-16), { role: 'user', content: ctx }];
+    try {
+      const { text } = await S.sample(turns, { signal: ctl.signal, modelTier: S.tier, cache: false, onText: ({ text }) => { el.textContent = text; el.classList.remove('thinking'); } });
+      const final = text + (kind === 'advice' ? callCheck(A, text) : '');
+      el.textContent = final; el.classList.remove('thinking');
+      S.convo.push({ role: 'user', content: compact }, { role: 'assistant', content: final });
+      if (S.convo.length > 40) S.convo.splice(0, S.convo.length - 40);
+    } catch (e) {
+      el.classList.remove('thinking');
+      if (e.code === 'cancelled') return;
+      if (DENIED.includes(e.code)) { disableClaude('Claudeの利用が許可されていないため、エンジン解析のみで続けます。'); el.textContent = 'Claudeの利用が許可されていません。エンジン解析を参考にしてね。'; return; }
+      el.textContent = (e.text ? e.text + '\n' : '') + (e.code === 'rate_limited' ? '(利用上限に達しました。少し待ってから送ってね)' : '(応答が途切れました。もう一度送ってみて)');
+    } finally { if (coachCtl === ctl) { coachCtl = null; coachEl = null; } }
+  }
+
+  function startAdvice() {
+    const pd = S.pending; if (!pd) return;
+    const o = pd.req.opts;
+    S.analysis = pd.req.type === 'turn' ? analyzeTurn(S.me, o) : analyzeCall(S.me, o);
+    $('#engine').innerHTML = `<div class="eng-rec">${esc(localComment(S.analysis))}</div>` + engineHTML(S.analysis);
+    $('#ask').disabled = !S.sampleOK;
+    render();
+    if (shouldAutoAsk(S.analysis)) coach('advice');
+    else if (!S.sampleOK) engineNote(S.analysis, o);
+  }
+  // Claudeなしのときは、エンジンのおすすめを相談欄に流す
+  function engineNote(A, o) {
+    if (S.freq === 'manual') return;
+    const key = A.type === 'call' || A.tenpai.length > 0 || A.threats.length > 0 || A.sh <= 1;
+    if (S.freq === 'key' && !key) return;
+    msgAdd('a', localComment(A), adviceTask(A, o).meta);
+  }
+
+  // ---------- エージェント ----------
+  async function agent(seat, req) {
+    const p = S.G.players[seat];
+    if (p.type === 'human') return humanDecide(seat, req);
+    if (req.type === 'turn') await sleep(S.speed);
+    if (p.type === 'claude' && S.sampleOK && req.type === 'turn') return claudeTurn(seat, req);
+    return MJ.cpuDecide(S.G, seat, req, p.type !== 'cpu');
+  }
+  async function humanDecide(seat, req) {
+    const G = S.G, P = G.h.P[seat], o = req.opts;
+    // 立直後: 和了・カンがなければ自動ツモ切り
+    if (req.type === 'turn' && P.riichi && !o.tsumo && !o.ankan.length) { await sleep(450); return { type: 'discard', tile: o.drawn }; }
+    return new Promise(res => { S.pending = { seat, req, resolve: res }; startAdvice(); });
+  }
+  async function claudeTurn(seat, req) {
+    const G = S.G, o = req.opts, P = G.h.P[seat];
+    if (o.tsumo) return { type: 'tsumo' };
+    const cpu = MJ.cpuDecide(G, seat, req, true);
+    if (cpu.type !== 'discard') return cpu;
+    if (P.riichi) return cpu;
+    const A = analyzeTurn(seat, o);
+    const allowedNames = [...new Set(o.discards.map(id => MJ.NAMES[id >> 2]))];
+    const rList = [...new Set(o.riichi.map(id => MJ.NAMES[id >> 2]))];
+    const prompt = `あなたは麻雀(雀魂ルール: 四人打ち, 赤ドラ3枚, 喰いタンあり, 25000点持ち)の対戦者として、勝つために打っている。次に切る牌を1枚選べ。
+
+${stateText(seat)}
+
+エンジン解析(参考):
+${engineLinesForPrompt(A)}
+
+切れる牌: ${allowedNames.join(' ')}
+${rList.length ? '立直できる打牌: ' + rList.join(' ') : '立直はできない'}
+JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p〜9p, 1s〜9s, 東 南 西 北 白 發 中)`;
+    try {
+      const r = await S.sample.json(prompt, { modelTier: S.oppTier });
+      const k = MJ.parseKind(r && r.discard);
+      const ids = o.discards.filter(id => (id >> 2) === k);
+      if (!ids.length) throw { code: 'bad_tile' };
+      const tile = MJ.pickId(ids, k, o.drawn);
+      return { type: 'discard', tile, riichi: !!r.riichi && o.riichi.includes(tile) };
+    } catch (e) {
+      if (['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'].includes(e.code)) disableClaude('Claudeの利用が許可されていないため、Claude席はCPU(強め)で打ちます。');
+      else addLog(`${G.players[seat].name}: 応答を読めなかったのでCPUの判断で打牌`, 'muted');
+      return cpu;
+    }
+  }
+  function disableClaude(msg) {
+    if (!S.sampleOK) return;
+    S.sampleOK = false; addLog(msg, 'warn');
+    $('#ask').disabled = true;
+  }
+
+  // ---------- イベント ----------
+  async function emit(type, d) {
+    const G = S.G;
+    if (type === 'handStart') {
+      S.log = []; addLog(`${G.roundName()} ${G.honba}本場 開始 ・ 親: ${G.players[G.dealer].name}`, 'head');
+      S.analysis = null; $('#engine').innerHTML = engineHTML(null);
+      const rk = G.ranking().indexOf(S.me) + 1;
+      postEvent(`${G.roundName()} ${G.honba}本場 開始 ・ あなたは${WIND(G.seatWind(S.me))}家 ${G.players[S.me].score}点 (${rk}位)`);
+    }
+    if (type === 'discard' && d.riichi) {
+      addLog(`${seatLabel(d.seat)} 立直 (宣言牌 ${MJ.tileName(d.tile)})`, 'rch');
+      render();
+      await callout('立直', 'riichi', [d.seat]);
+    }
+    if (type === 'call') {
+      addLog(`${seatLabel(d.seat)} ${({ chi: 'チー', pon: 'ポン', minkan: 'カン' })[d.type]} ${MJ.tileName(d.tile)}`);
+      render(); await callBadge({ chi: 'チー', pon: 'ポン', minkan: 'カン' }[d.type], d.seat);
+    }
+    if (type === 'kan') {
+      addLog(`${seatLabel(d.seat)} ${d.type === 'ankan' ? '暗槓' : '加槓'} ${MJ.NAMES[d.kind]}`);
+      render(); await callBadge('カン', d.seat);
+    }
+    if (type === 'result') {
+      render();
+      if (d.kind === 'tsumo' || d.kind === 'ron') await callout(d.kind === 'tsumo' ? 'ツモ' : 'ロン', d.kind, d.winners.map(w => w.seat));
+      return showResult(d);
+    }
+    if (type === 'gameover') return showGameOver(d);
+    render();
+  }
+
+  function yakuListHTML(r) {
+    if (r.yakuman.length) return r.yakuman.map(y => `<li><span>・${y.name}</span><span>${y.mult > 1 ? y.mult + '倍役満' : '役満'}</span></li>`).join('');
+    const L = r.yaku.map(y => `<li><span>・${y.name}</span><span>${y.han}飜</span></li>`);
+    if (r.dora) L.push(`<li><span>・ドラ</span><span>${r.dora}飜</span></li>`);
+    if (r.aka) L.push(`<li><span>・赤ドラ</span><span>${r.aka}飜</span></li>`);
+    if (r.ura) L.push(`<li><span>・裏ドラ</span><span>${r.ura}飜</span></li>`);
+    return L.join('');
+  }
+  // 和了・立直の瞬間に卓の上へ「ロン」「ツモ」「立直」を約1秒表示する
+  async function callout(word, cls, seats) {
+    const board = document.querySelector('#table .board');
+    if (!board) return;
+    const G = S.G;
+    const names = seats.map(s => s === S.me ? 'あなた' : G.players[s].name).join('・');
+    const el = document.createElement('div');
+    el.className = 'callout ' + cls;
+    el.setAttribute('role', 'status');
+    el.innerHTML = `<span class="cw">${word}</span><span class="cn">${esc(names)}</span>`;
+    board.appendChild(el);
+    await sleep(1100);
+    el.remove();
+  }
+  // 鳴きは控えめに: 鳴いた人の側に小さく約0.7秒
+  async function callBadge(word, seat) {
+    const board = document.querySelector('#table .board');
+    if (!board) return;
+    const el = document.createElement('div');
+    el.className = 'badge p' + rel(seat);
+    el.setAttribute('role', 'status');
+    el.textContent = word;
+    board.appendChild(el);
+    await sleep(700);
+    el.remove();
+  }
+  function showResult(d) {
+    const G = S.G, ov = $('#result');
+    let head = '', body = '';
+    if (d.kind === 'tsumo' || d.kind === 'ron') {
+      head = d.kind === 'tsumo' ? 'ツモ' : 'ロン';
+      body = d.winners.map(w => {
+        const r = w.result;
+        const hand = MJ.sortIds(w.hand.filter(id => id !== w.tile));
+        if (d.kind === 'tsumo') { /* tile in hand */ }
+        const handHTML = hand.map(id => tileHTML(id)).join('') + `<span class="gap"></span>${tileHTML(w.tile, 'wint')}` + `<span class="gap"></span>` + w.melds.map(m => meldHTML(m, w.seat)).join('');
+        const pts = r.yakuman.length ? r.limit : `${r.fu}符 ${r.han}飜${r.limit ? ' ' + r.limit : ''}`;
+        return `<div class="win-block">
+          <div class="win-who"><b>${esc(seatLabel(w.seat))}</b>${d.kind === 'ron' ? ` <span class="muted">← ${esc(G.players[d.from].name)}</span>` : ''}</div>
+          <div class="res-hand">${handHTML}</div>
+          <ul class="yaku">${yakuListHTML(r)}</ul>
+          <div class="pts">${pts} <b>+${w.gain.toLocaleString()}</b></div></div>`;
+      }).join('');
+      body += `<div class="res-dora"><span>ドラ表示 ${d.dora.map(id => tileHTML(id, 'sm')).join('')}</span>${d.ura.length ? `<span>裏 ${d.ura.map(id => tileHTML(id, 'sm')).join('')}</span>` : ''}</div>`;
+    } else if (d.kind === 'draw') {
+      head = '流局';
+      body = `<p>${d.tenpai.length ? '聴牌: ' + d.tenpai.map(s => esc(G.players[s].name)).join('、') : '全員ノーテン'}</p>` +
+        d.tenpai.map(s => `<div class="res-hand small"><span class="muted">${esc(G.players[s].name)}</span> ${d.hands[s].map(id => tileHTML(id, 'sm')).join('')}</div>`).join('');
+    } else { head = '途中流局'; body = `<p>${d.reason}</p>`; }
+    const tbl = [0, 1, 2, 3].map(s => `<tr class="${s === S.me ? 'me' : ''}"><td>${WIND(G.seatWind(s))}</td><td>${esc(G.players[s].name)}</td><td class="num">${d.before[s].toLocaleString()}</td><td class="num ${d.deltas[s] > 0 ? 'up' : d.deltas[s] < 0 ? 'down' : ''}">${d.deltas[s] > 0 ? '+' : ''}${d.deltas[s] ? d.deltas[s].toLocaleString() : '±0'}</td><td class="num"><b>${G.players[s].score.toLocaleString()}</b></td></tr>`).join('');
+    ov.innerHTML = `<div class="dlg"><h2>${head}</h2>${body}<table class="scores">${tbl}</table><button class="primary" id="next">次へ</button></div>`;
+    ov.hidden = false;
+    addLog(`結果: ${head}`, 'head');
+    postEvent(resultSummary(d, head));
+    return new Promise(res => { $('#next').onclick = () => { ov.hidden = true; res(); }; $('#next').focus(); });
+  }
+  function resultSummary(d, head) {
+    const G = S.G, who = s => s === S.me ? 'あなた' : `${RELNAME[rel(s)]}(${G.players[s].name})`;
+    if (d.kind === 'tsumo' || d.kind === 'ron') {
+      return d.winners.map(w => {
+        const r = w.result;
+        const yk = r.yakuman.length ? r.yakuman.map(y => y.name).join('・') : r.yaku.map(y => y.name).concat(r.dora ? ['ドラ' + r.dora] : [], r.aka ? ['赤' + r.aka] : [], r.ura ? ['裏' + r.ura] : []).join('・');
+        const pts = r.yakuman.length ? r.limit : `${r.fu}符${r.han}飜${r.limit ? ' ' + r.limit : ''}`;
+        const hand = MJ.sortIds(w.hand.filter(id => id !== w.tile)).map(MJ.tileName).join(' ') + (w.melds.length ? ' / 副露 ' + w.melds.map(m => MJ.sortIds(m.tiles).map(MJ.tileName).join('')).join(' ') : '');
+        return `結果: ${who(w.seat)}が${head}${d.kind === 'ron' ? `(放銃: ${who(d.from)})` : ''} ${pts} +${w.gain} / 役: ${yk} / 和了牌 ${MJ.tileName(w.tile)} / 手牌 ${hand}`;
+      }).join('\n') + ` ／ あなたの点数 ${G.players[S.me].score}`;
+    }
+    if (d.kind === 'draw') return `結果: 流局 ・ 聴牌: ${d.tenpai.length ? d.tenpai.map(who).join('、') : 'なし'} ／ あなたの点数 ${G.players[S.me].score}`;
+    return `結果: 途中流局(${d.reason})`;
+  }
+  function showGameOver(d) {
+    const G = S.G, ov = $('#result');
+    const rows = d.ranking.map((s, i) => `<tr class="${s === S.me ? 'me' : ''}"><td>${i + 1}位</td><td>${esc(G.players[s].name)}</td><td class="num"><b>${G.players[s].score.toLocaleString()}</b></td></tr>`).join('');
+    ov.innerHTML = `<div class="dlg"><h2>終局</h2><table class="scores">${rows}</table><button class="primary" id="again">新しく対局する</button></div>`;
+    ov.hidden = false;
+    $('#again').onclick = () => { ov.hidden = true; $('#setup').hidden = false; };
+  }
+
+  function renderLog() {
+    const el = $('#log'); if (!el) return;
+    el.innerHTML = S.log.map(l => `<li class="${l.cls}">${esc(l.text)}</li>`).join('');
+    el.scrollTop = el.scrollHeight;
+  }
+
+  // ---------- 開始 ----------
+  async function start() {
+    const types = ['opp1', 'opp2', 'opp3'].map(id => $('#' + id).value);
+    S.freq = $('#freq').value; $('#freq2').value = S.freq; S.tier = $('#tier').value; S.oppTier = $('#oppTier').value; saveSettings();
+    S.me = Math.floor(Math.random() * 4);
+    const seats = [];
+    let oi = 0, cnt = {};
+    for (let s = 0; s < 4; s++) {
+      if (s === S.me) seats.push({ name: 'あなた', type: 'human' });
+      else {
+        const t = types[oi++]; cnt[t] = (cnt[t] || 0) + 1;
+        const base = TYPE_LABEL[t];
+        seats.push({ name: types.filter(x => x === t).length > 1 ? base + ' ' + 'ABC'[cnt[t] - 1] : base, type: t });
+      }
+    }
+    $('#setup').hidden = true;
+    S.G = new MJ.Game({ players: seats, agent, emit, length: +$('#length').value });
+    $('#subline').textContent = ($('#length').value === '2' ? '四人東南戦' : '四人東風戦') + ' ・ 雀魂ルール準拠 ・ 持ち時間なし';
+    S.log = []; S.convo = []; $('#chat-log').innerHTML = '';
+    try { await S.G.run(); } catch (e) { console.error(e); addLog('エラーが起きました: ' + e.message, 'warn'); }
+  }
+
+  function initClaude() {
+    const set = ok => {
+      S.sampleOK = ok;
+      document.querySelectorAll('option[value="claude"]').forEach(op => op.disabled = !ok);
+      $('#claude-note').textContent = ok ? 'Claudeの呼び出しはあなたのClaude利用枠を使います(初回に許可ダイアログが出ます)。' : 'この表示ではClaudeを呼び出せないため、CPUとエンジン解析だけで遊べます。';
+      if (!ok) ['opp1', 'opp2', 'opp3'].forEach(id => { if ($('#' + id).value === 'claude') $('#' + id).value = 'cpu2'; });
+      $('#ask').disabled = !ok;
+    };
+    if (window.LocalLLM && !(window.claude && window.claude.use)) {
+      const L = window.LocalLLM, row = $('#keyrow'), inp = $('#apikey');
+      row.hidden = false; inp.value = L.getKey();
+      const apply = () => {
+        L.setKey(inp.value.trim()); S.sample = L.sample; set(!!L.getKey());
+        if (L.getKey()) $('#claude-note').textContent = 'APIキーで Claude を呼びます(料金はAPIの従量課金)。キーはこのブラウザ内だけに保存されます。';
+      };
+      inp.onchange = apply; apply();
+      return;
+    }
+    if (!window.claude || !window.claude.use) return set(false);
+    window.claude.use('sample').then(fn => { S.sample = fn; set(!!fn); }).catch(() => set(false));
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('[data-idle]').forEach(el => { el.outerHTML = tileHTML(+el.dataset.idle * 4 + 1); });
+    $('#freq').value = S.freq; $('#tier').value = S.tier; $('#hint').checked = S.hint;
+    $('#start').onclick = start;
+    $('#ask').onclick = () => coach('advice');
+    $('#reveal').onchange = e => { S.reveal = e.target.checked; render(); };
+    $('#hint').onchange = e => { S.hint = e.target.checked; saveSettings(); render(); };
+    $('#freq2').value = S.freq;
+    $('#freq2').onchange = e => { S.freq = e.target.value; saveSettings(); };
+    $('#chat-form').addEventListener('submit', e => { e.preventDefault(); const q = $('#chat-in').value.trim(); if (q) { $('#chat-in').value = ''; coach('question', q); } });
+    document.querySelectorAll('.chipq').forEach(b => b.onclick = () => coach('question', b.textContent));
+    initClaude();
+  });
+})();
+
