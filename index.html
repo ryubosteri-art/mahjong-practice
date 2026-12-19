@@ -35,14 +35,23 @@
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f-ui);font-size:14px;line-height:1.55}
 .wrap{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:8px 24px;max-width:1800px;margin:0 auto}
-header.bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin-bottom:8px}
+header.bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px}
 header.bar h1{font-family:var(--f-tile);font-size:22px;margin:0;letter-spacing:.06em}
 header.bar .sub{color:var(--muted);font-size:12px}
 header.bar .toggles{margin-left:auto;display:flex;gap:14px;flex-wrap:wrap;font-size:13px}
 header.bar label{display:flex;align-items:center;gap:5px;cursor:pointer}
-.layout{display:grid;grid-template-columns:auto 340px;justify-content:center;gap:14px;align-items:start}
+.layout{display:grid;grid-template-columns:auto 340px;grid-template-areas:"head head" "table coach";justify-content:center;gap:8px 14px;align-items:start}
+.layout>header.bar{grid-area:head}.layout>#table{grid-area:table}.layout>.coach{grid-area:coach}
+/* 横に余裕があるPCでは、タイトルと設定を卓の左に縦に並べる */
+@media (min-width:1200px){
+  .layout{grid-template-columns:minmax(170px,1fr) auto 340px minmax(0,1fr);grid-template-areas:"head table coach .";justify-content:stretch}
+  .layout>header.bar{flex-direction:column;align-items:flex-end;text-align:right;gap:10px;position:sticky;top:8px;margin:0;padding-top:4px}
+  header.bar h1{font-size:24px}
+  header.bar .sub{max-width:16em;word-break:keep-all;line-height:1.7}
+  header.bar .toggles{margin-left:0;flex-direction:column;align-items:flex-end;gap:10px}
+}
 #table{min-width:0}
-@media (max-width:980px){.layout{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:980px){.layout{grid-template-columns:minmax(0,1fr);grid-template-areas:"head" "table" "coach"}}
 
 /* 卓: 正方形の盤。中央の箱の四辺に河、外周に手牌。各家のレイヤーを回転させて配置 */
 #table{background:var(--felt);color:var(--felt-ink);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px;
@@ -235,15 +244,15 @@ table.scores tr.me td{font-weight:700}
 </style>
 
 <div class="wrap">
-  <header class="bar">
-    <h1>麻雀練習卓</h1><span class="sub" id="subline">四人東風戦 ・ 雀魂ルール準拠 ・ 持ち時間なし</span>
-    <div class="toggles">
-      <label>CPUの速さ <select id="speed" class="speed-sel"><option value="1">1 とても遅い</option><option value="2">2 遅い</option><option value="3">3 普通</option><option value="4">4 速い</option><option value="5">5 最速</option></select></label>
-      <label><input type="checkbox" id="hint"> おすすめ牌に印</label>
-      <label><input type="checkbox" id="reveal"> 他家の手牌を公開(検討用)</label>
-    </div>
-  </header>
   <div class="layout">
+    <header class="bar">
+      <h1>麻雀練習卓</h1><span class="sub" id="subline">四人東風戦 ・ 雀魂ルール準拠 ・ 持ち時間なし</span>
+      <div class="toggles">
+        <label>CPUの速さ <select id="speed" class="speed-sel"><option value="1">1 とても遅い</option><option value="2">2 遅い</option><option value="3">3 普通</option><option value="4">4 速い</option><option value="5">5 最速</option></select></label>
+        <label><input type="checkbox" id="hint"> おすすめ牌に印</label>
+        <label><input type="checkbox" id="reveal"> 他家の手牌を公開(検討用)</label>
+      </div>
+    </header>
     <section id="table" aria-label="卓">
       <div class="idle"><span class="t hon h27"><b>東</b></span><span class="t hon h28"><b>南</b></span><span class="t s-m red"><b>五</b><i>萬</i></span><span class="t s-p" data-idle="13"></span><span class="t s-s" data-idle="22"></span><span class="t hon h33"><b>中</b></span><br>対局設定を選んで開始してください</div>
     </section>
@@ -299,8 +308,9 @@ table.scores tr.me td{font-weight:700}
     <button class="primary" id="start">対局開始</button>
   </div>
 </div>
-<script src="engine.js"></script>
-<script src="miai-bridge.js"></script>
-<script src="ui.js"></script>
+<script>window.APP_VER="b10f4b6c"</script>
+<script src="engine.js?v=b10f4b6c"></script>
+<script src="miai-bridge.js?v=b10f4b6c"></script>
+<script src="ui.js?v=b10f4b6c"></script>
 </body>
 </html>

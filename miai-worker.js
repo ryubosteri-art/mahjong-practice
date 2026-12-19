@@ -1,5 +1,5 @@
 // Miai を画面とは別スレッドで動かす Web Worker
-importScripts('miai.js');
+importScripts('miai.js' + location.search);
 let miai = null;
 const sessions = [];
 

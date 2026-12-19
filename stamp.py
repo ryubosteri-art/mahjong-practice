@@ -1,0 +1,10 @@
+# 更新したときに古いJSがブラウザに残らないよう、読み込むファイルに版番号を付ける
+import hashlib, re
+files = ['engine.js', 'miai-bridge.js', 'ui.js', 'miai-worker.js', 'miai.js']
+v = hashlib.sha1(b''.join(open(f, 'rb').read() for f in files)).hexdigest()[:8]
+h = open('index.html', encoding='utf-8').read()
+h = re.sub(r'<script src="([a-z-]+\.js)(\?v=[0-9a-f]+)?"></script>', lambda m: f'<script src="{m.group(1)}?v={v}"></script>', h)
+h = re.sub(r'<script>window\.APP_VER=.*?</script>\n?', '', h)
+h = h.replace('<script src="engine.js', f'<script>window.APP_VER="{v}"</script>\n<script src="engine.js', 1)
+open('index.html', 'w', encoding='utf-8').write(h)
+print('version', v)

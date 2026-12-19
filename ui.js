@@ -36,7 +36,7 @@
         this.bytes = { wasm, model };
       }
       while (this.ws.length < n) {
-        const w = new Worker('miai-worker.js');
+        const w = new Worker('miai-worker.js' + (window.APP_VER ? '?v=' + window.APP_VER : ''));
         w.onmessage = ({ data }) => { const p = this.wait[data.id]; if (!p) return; delete this.wait[data.id]; data.ok ? p.res(data) : p.rej(new Error(data.error)); };
         await this.call(w, { op: 'load', wasm: this.bytes.wasm, model: this.bytes.model });
         this.ws.push(w);
@@ -870,7 +870,8 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     const actions = 48, gaps = 10 + 8, pad = 24, bottom = 8, lift = 10;
     // 手牌1枚の幅 = 卓の幅 / 15.5、手牌の高さ ≒ 幅 × 1.43
     const byHeight = (innerHeight - top - actions - gaps - pad - bottom - lift) / (1 + 1.43 / 15.5);
-    const byWidth = innerWidth - 32 - 340 - 14 - pad;
+    const side = matchMedia('(min-width:1200px)').matches ? 184 : 0;
+    const byWidth = innerWidth - 32 - 340 - 14 - side - pad;
     const bs = Math.floor(Math.max(360, Math.min(byHeight, byWidth, 1200)));
     root.style.setProperty('--bs', bs + 'px');
     root.style.setProperty('--hw', (bs / 15.5).toFixed(1) + 'px');
