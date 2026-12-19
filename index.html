@@ -253,6 +253,13 @@ table.scores tr.me td{font-weight:700}
 .m-mouth{fill:none;stroke:var(--hon);stroke-width:3;stroke-linecap:round}
 .m-arm{fill:none;stroke:var(--tile-edge);stroke-width:7;stroke-linecap:round}
 .m-dot{fill:var(--pin)}
+/* 狭い画面(スマホなど): タイトルの下に小さいマスコットと吹き出しを横並びで出す */
+@media (max-width:1199px){
+  header.bar .mascot{display:flex;flex-direction:row-reverse;align-items:center;gap:12px;margin-top:0;justify-content:flex-end}
+  header.bar .mascot .pai{width:46px;flex:none}
+  header.bar .mascot .bubble{max-width:none;flex:1;min-width:0;font-size:13.5px;padding:6px 10px}
+  header.bar .mascot .bubble::after{left:-7px;top:50%;bottom:auto;transform:translateY(-50%) rotate(45deg);border-right:0;border-bottom:1px solid var(--line);border-left:1px solid var(--line)}
+}
 @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
 @keyframes pop{0%{transform:scale(.92)}100%{transform:scale(1)}}
 .chat-log{overflow-x:hidden}
