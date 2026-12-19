@@ -56,6 +56,14 @@
   };
   const MB = window.MiaiBridge;
   const CPU_WAIT = { 1: 1600, 2: 1000, 3: 550, 4: 250, 5: 0 };
+  // 最近の Miai の考える時間(手番ごと)。目標時間を「たいていの手番で考え終わる長さ」に合わせる
+  const MIAI_T = [];
+  function paceTarget(type) {
+    const ms = CPU_WAIT[S.speedLv] ?? 550;
+    if (type !== 'miai' || S.speedLv >= 5 || MIAI_T.length < 4) return ms;
+    const s = MIAI_T.slice().sort((a, b) => a - b), p75 = s[Math.floor(s.length * 0.75)];
+    return Math.max(ms, Math.min(p75, 2500));
+  }
   // Miai の推奨手を画面用にまとめる
   function miaiView(r) {
     if (!r || !r.top_k || !r.top_k.length) return null;
@@ -655,11 +663,17 @@
   async function agent(seat, req) {
     const p = S.G.players[seat];
     if (p.type === 'human') return humanDecide(seat, req);
-    // CPUの打牌速度(5段階)。Miai は考える時間がかかるので、その分を差し引いて待つ
-    if (req.type === 'turn') { const ms = CPU_WAIT[S.speedLv] ?? 500; await sleep(p.type === 'miai' ? Math.max(0, ms - 400) : ms); }
-    if (p.type === 'claude' && S.sampleOK && req.type === 'turn') return claudeTurn(seat, req);
-    if (p.type === 'miai' && S.miai) { const r = await S.miai.decide(S.G, seat, req); if (r) return r; }
-    return MJ.cpuDecide(S.G, seat, req, p.type !== 'cpu');
+    if (p.type === 'claude' && S.sampleOK && req.type === 'turn') { await sleep(CPU_WAIT[S.speedLv] ?? 550); return claudeTurn(seat, req); }
+    // 打牌のテンポをそろえる: 手番が来てから「目標時間」になるまで待つ(考えがそれより長ければ待たない)
+    const t0 = performance.now();
+    let r = null;
+    if (p.type === 'miai' && S.miai) {
+      r = await S.miai.decide(S.G, seat, req);
+      if (req.type === 'turn') { MIAI_T.push(performance.now() - t0); if (MIAI_T.length > 24) MIAI_T.shift(); }
+    }
+    if (!r) r = MJ.cpuDecide(S.G, seat, req, p.type !== 'cpu');
+    if (req.type === 'turn') await sleep(Math.max(0, paceTarget(p.type) - (performance.now() - t0)));
+    return r;
   }
   async function humanDecide(seat, req) {
     const G = S.G, P = G.h.P[seat], o = req.opts;
