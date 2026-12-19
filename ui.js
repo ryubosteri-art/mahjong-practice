@@ -834,6 +834,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     $('#setup').hidden = true;
     S.G = new MJ.Game({ players: seats, agent, emit, length: +$('#length').value });
     $('#subline').textContent = ($('#length').value === '2' ? '四人東南戦' : '四人東風戦') + ' ・ 雀魂ルール準拠 ・ 持ち時間なし';
+    fitTable();
     S.log = []; S.convo = []; $('#chat-log').innerHTML = '';
     if (S.startNote) { const n = document.createElement('div'); n.className = 'msg sys'; n.textContent = S.startNote; $('#chat-log').appendChild(n); S.startNote = ''; }
     try { await S.G.run(); } catch (e) { console.error(e); addLog('エラーが起きました: ' + e.message, 'warn'); }
@@ -861,7 +862,24 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     window.claude.use('sample').then(fn => { S.sample = fn; set(!!fn); }).catch(() => set(false));
   }
 
+  // PCでは卓と手牌がちょうど画面の高さに収まる大きさにする(電脳麻将のように)
+  function fitTable() {
+    const root = document.documentElement, table = $('#table');
+    if (innerWidth <= 980) { root.style.removeProperty('--bs'); root.style.removeProperty('--hw'); $('.coach').style.maxHeight = ''; return; }
+    const top = table.getBoundingClientRect().top + scrollY;
+    const actions = 48, gaps = 10 + 8, pad = 24, bottom = 8, lift = 10;
+    // 手牌1枚の幅 = 卓の幅 / 15.5、手牌の高さ ≒ 幅 × 1.43
+    const byHeight = (innerHeight - top - actions - gaps - pad - bottom - lift) / (1 + 1.43 / 15.5);
+    const byWidth = innerWidth - 32 - 340 - 14 - pad;
+    const bs = Math.floor(Math.max(360, Math.min(byHeight, byWidth, 1200)));
+    root.style.setProperty('--bs', bs + 'px');
+    root.style.setProperty('--hw', (bs / 15.5).toFixed(1) + 'px');
+    const coach = $('.coach'); coach.style.maxHeight = (innerHeight - (coach.getBoundingClientRect().top + scrollY) - 8) + 'px';
+  }
+  addEventListener('resize', fitTable);
+
   document.addEventListener('DOMContentLoaded', () => {
+    fitTable();
     document.querySelectorAll('[data-idle]').forEach(el => { el.outerHTML = tileHTML(+el.dataset.idle * 4 + 1); });
     $('#freq').value = S.freq; $('#tier').value = S.tier; $('#hint').checked = S.hint;
     $('#start').onclick = start;
