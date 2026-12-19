@@ -35,6 +35,7 @@
     reset() { return this.call({ op: 'reset' }); }
   };
   const MB = window.MiaiBridge;
+  const CPU_WAIT = { 1: 1600, 2: 1000, 3: 550, 4: 250, 5: 0 };
   // Miai の推奨手を画面用にまとめる
   function miaiView(r) {
     if (!r || !r.top_k || !r.top_k.length) return null;
@@ -46,10 +47,10 @@
     G: null, me: 0, pending: null, reveal: false, hint: true,
     freq: 'every', tier: 'quick', oppTier: 'quick',
     sample: null, sampleOK: false, adviceCtl: null, adviceKey: '',
-    resultWait: null, convo: [], speed: 500, log: [], analysis: null, riichiMode: false, chiPick: false, kanPick: false
+    resultWait: null, convo: [], speedLv: 3, log: [], analysis: null, riichiMode: false, chiPick: false, kanPick: false
   };
-  try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint }); } catch (e) { }
-  const saveSettings = () => { try { localStorage.setItem('mj-settings', JSON.stringify({ freq: S.freq, tier: S.tier, hint: S.hint })); } catch (e) { } };
+  try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint, speedLv: sv.speedLv || S.speedLv }); } catch (e) { }
+  const saveSettings = () => { try { localStorage.setItem('mj-settings', JSON.stringify({ freq: S.freq, tier: S.tier, hint: S.hint, speedLv: S.speedLv })); } catch (e) { } };
 
   // ---------- 牌 ----------
   // 筒子・索子は SVG で絵柄を描く (viewBox 30x40)
@@ -577,7 +578,8 @@
   async function agent(seat, req) {
     const p = S.G.players[seat];
     if (p.type === 'human') return humanDecide(seat, req);
-    if (req.type === 'turn') await sleep(p.type === 'miai' ? 150 : S.speed);
+    // CPUの打牌速度(5段階)。Miai は考える時間がかかるので、その分を差し引いて待つ
+    if (req.type === 'turn') { const ms = CPU_WAIT[S.speedLv] ?? 500; await sleep(p.type === 'miai' ? Math.max(0, ms - 400) : ms); }
     if (p.type === 'claude' && S.sampleOK && req.type === 'turn') return claudeTurn(seat, req);
     if (p.type === 'miai' && S.miai) { const r = await S.miai.decide(S.G, seat, req); if (r) return r; }
     return MJ.cpuDecide(S.G, seat, req, p.type !== 'cpu');
@@ -832,6 +834,8 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     $('#start').onclick = start;
     $('#ask').onclick = () => coach('advice');
     $('#reveal').onchange = e => { S.reveal = e.target.checked; render(); };
+    $('#speed').value = String(S.speedLv);
+    $('#speed').onchange = e => { S.speedLv = +e.target.value; saveSettings(); };
     $('#hint').onchange = e => { S.hint = e.target.checked; saveSettings(); render(); };
     $('#freq2').value = S.freq;
     $('#freq2').onchange = e => { S.freq = e.target.value; saveSettings(); };

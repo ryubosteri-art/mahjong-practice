@@ -226,6 +226,7 @@ table.scores tr.me td{font-weight:700}
 .mrow .bar i{display:block;height:100%;background:var(--go);border-radius:4px}
 .mrow.top .bar i{background:var(--hint)}
 .eng-sub{font-size:12px;font-weight:700;color:var(--muted);margin:8px 0 4px;border-top:1px solid var(--line);padding-top:6px}
+.speed-sel{font-family:var(--f-ui);font-size:13px;padding:2px 4px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
 .credits{margin-top:14px;font-size:11.5px;color:var(--muted);line-height:1.7}
 .credits a{color:inherit}
 @media (prefers-reduced-motion:reduce){.t.can{transition:none}.callout,.callout .cw,.callout .cn,.badge{animation:none}}
@@ -235,6 +236,7 @@ table.scores tr.me td{font-weight:700}
   <header class="bar">
     <h1>麻雀練習卓</h1><span class="sub" id="subline">四人東風戦 ・ 雀魂ルール準拠 ・ 持ち時間なし</span>
     <div class="toggles">
+      <label>CPUの速さ <select id="speed" class="speed-sel"><option value="1">1 とても遅い</option><option value="2">2 遅い</option><option value="3">3 普通</option><option value="4">4 速い</option><option value="5">5 最速</option></select></label>
       <label><input type="checkbox" id="hint"> おすすめ牌に印</label>
       <label><input type="checkbox" id="reveal"> 他家の手牌を公開(検討用)</label>
     </div>
