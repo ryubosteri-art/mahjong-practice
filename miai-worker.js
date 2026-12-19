@@ -37,8 +37,9 @@ self.onmessage = async ({ data: m }) => {
   try {
     if (m.op === 'load') {
       if (!miai) {
-        const wasm = await fetchWithProgress(m.wasmUrl, () => { });
-        const model = await fetchWithProgress(m.modelUrl, p => self.postMessage({ progress: p }));
+        // 画面側で読み込んだデータを受け取る(なければ自分で取りに行く)
+        const wasm = m.wasm || await fetchWithProgress(m.wasmUrl, () => { });
+        const model = m.model || await fetchWithProgress(m.modelUrl, p => self.postMessage({ progress: p }));
         miai = await Miai.load(wasm, model);
       }
       return reply({ ok: true });

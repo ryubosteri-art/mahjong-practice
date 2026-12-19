@@ -25,25 +25,32 @@
   class MiaiTable {
     constructor(MJ, backend, seats, opts = {}) {
       this.MJ = MJ; this.be = backend; this.seats = seats; this.bot = opts.bot || 'B';
-      this.sid = {}; this.last = {}; this.seq = 0; this.broken = false; this.started = false; this.reachFed = {};
+      this.sid = {}; this.last = {}; this.seq = 0; this.chain = {}; this.sent = {}; this.broken = false; this.started = false; this.reachFed = {};
       this.onError = opts.onError || (e => console.warn('Miai:', e));
     }
     async init(eastOnly) {
       for (const s of this.seats) this.sid[s] = await this.be.session(s, eastOnly, this.bot);
     }
     // 全セッションに同じ公開イベントを流す。privFor: そのセッションにだけ見せる版
-    async broadcast(events, privFor) {
+    // 対局は待たせず、席ごとの列に積んで裏で順番に処理する
+    broadcast(events, privFor) {
       if (this.broken) return;
       const seq = ++this.seq;
-      try {
-        for (const s of this.seats) {
-          const evs = privFor ? privFor(s) : events;
-          if (!evs.length) continue;
-          const r = await this.be.feed(this.sid[s], evs);
-          if (r.acted) this.last[s] = Object.assign(r, { seq });
-        }
-      } catch (e) { this.broken = true; this.onError(e); }
+      for (const s of this.seats) {
+        const evs = privFor ? privFor(s) : events;
+        if (!evs.length) continue;
+        this.sent[s] = seq;
+        this.chain[s] = (this.chain[s] || Promise.resolve()).then(async () => {
+          if (this.broken) return;
+          try {
+            const r = await this.be.feed(this.sid[s], evs);
+            if (r.acted) this.last[s] = Object.assign(r, { seq });
+          } catch (e) { if (!this.broken) { this.broken = true; this.onError(e); } }
+        });
+      }
     }
+    // その席に積んだイベントの処理が終わるのを待つ
+    async ready(seat) { await (this.chain[seat] || Promise.resolve()); }
     doraEvents(G) {
       const out = [];
       while (this.knownDora < G.h.doraCount) out.push({ type: 'dora', dora_marker: pai(this.MJ, G.h.doraInds[this.knownDora++]) });
@@ -60,7 +67,7 @@
           scores: G.players.map(p => p.score)
         };
         const first = !this.started; this.started = true;
-        await this.broadcast(null, s => {
+        this.broadcast(null, s => {
           const ev = Object.assign({}, base, { tehais: [0, 1, 2, 3].map(t => t === s ? h.P[t].hand.map(id => pai(MJ, id)) : Array(13).fill('?')) });
           return first ? [{ type: 'start_game' }, ev] : [ev];
         });
@@ -70,21 +77,21 @@
         const P = h.P[d.seat];
         if (P.drawn == null) return; // 鳴いた直後はツモなし
         const dora = this.doraEvents(G);
-        await this.broadcast(null, s => dora.concat([{ type: 'tsumo', actor: d.seat, pai: s === d.seat ? pai(MJ, P.drawn) : '?' }]));
+        this.broadcast(null, s => dora.concat([{ type: 'tsumo', actor: d.seat, pai: s === d.seat ? pai(MJ, P.drawn) : '?' }]));
         return;
       }
       if (type === 'discard') {
         const P = h.P[d.seat], r = P.river[P.river.length - 1];
         const dahai = { type: 'dahai', actor: d.seat, pai: pai(MJ, d.tile), tsumogiri: !!r.tsumogiri };
         const dora = this.doraEvents(G);
-        await this.broadcast(null, s => (d.riichi && !(s === d.seat && this.reachFed[s]) ? [{ type: 'reach', actor: d.seat }] : []).concat([dahai], dora));
+        this.broadcast(null, s => (d.riichi && !(s === d.seat && this.reachFed[s]) ? [{ type: 'reach', actor: d.seat }] : []).concat([dahai], dora));
         return;
       }
-      if (type === 'riichi') { await this.broadcast([{ type: 'reach_accepted', actor: d.seat }]); return; }
+      if (type === 'riichi') { this.broadcast([{ type: 'reach_accepted', actor: d.seat }]); return; }
       if (type === 'call') {
         const m = h.P[d.seat].melds[h.P[d.seat].melds.length - 1];
         const consumed = m.tiles.filter(id => id !== m.called).map(id => pai(MJ, id));
-        await this.broadcast([{ type: d.type === 'minkan' ? 'daiminkan' : d.type, actor: d.seat, target: d.from, pai: pai(MJ, d.tile), consumed }]);
+        this.broadcast([{ type: d.type === 'minkan' ? 'daiminkan' : d.type, actor: d.seat, target: d.from, pai: pai(MJ, d.tile), consumed }]);
         return;
       }
       if (type === 'kan') {
@@ -92,14 +99,15 @@
         let ev;
         if (d.type === 'ankan') ev = { type: 'ankan', actor: d.seat, consumed: m.tiles.map(id => pai(MJ, id)) };
         else ev = { type: 'kakan', actor: d.seat, pai: pai(MJ, m.added), consumed: m.tiles.filter(id => id !== m.added).map(id => pai(MJ, id)) };
-        await this.broadcast([ev]);
+        this.broadcast([ev]);
         return;
       }
     }
     // そのセッションの最新の判断 (推奨手リスト付き)
-    advice(seat) { const r = this.last[seat]; return !this.broken && r && r.seq === this.seq ? r : null; }
+    advice(seat) { const r = this.last[seat]; return !this.broken && r && r.seq === this.sent[seat] ? r : null; }
     // Miai席の判断を MJ.Game の応答形式に変換。使えないときは null
     async decide(G, seat, req) {
+      await this.ready(seat);
       const MJ = this.MJ, r = this.advice(seat);
       if (!r || !r.reply) return null;
       const P = G.h.P[seat], rep = r.reply, o = req.opts;
@@ -110,7 +118,7 @@
         if (rep.type === 'kakan') { const p = paiKind(rep.pai); if (p) return { type: 'kakan', kind: p.k }; }
         if (rep.type === 'reach') {
           try {
-            const r2 = await this.be.feed(this.sid[seat], [{ type: 'reach', actor: seat }]);
+            const r2 = await (this.chain[seat] = this.chain[seat].then(() => this.be.feed(this.sid[seat], [{ type: 'reach', actor: seat }])));
             this.reachFed[seat] = true;
             const t = r2.reply && r2.reply.type === 'dahai' ? findId(MJ, P.hand, r2.reply.pai, r2.reply.tsumogiri ? P.drawn : null) : null;
             if (t != null) return { type: 'discard', tile: t, riichi: true };

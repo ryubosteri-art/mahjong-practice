@@ -8,31 +8,51 @@
   const TYPE_LABEL = { human: 'あなた', cpu: 'CPU 標準', cpu2: 'CPU 強め', claude: 'Claude', miai: 'Miai' };
 
   // ---------- Miai (Web Worker で推論) ----------
+  // Miai を動かす Web Worker の集まり。席ごとに別のワーカーに割り振って並列に考えさせる
   const MiaiWorker = {
-    w: null, n: 0, wait: {}, loaded: false,
-    call(msg) {
-      return new Promise((res, rej) => { const id = ++this.n; this.wait[id] = { res, rej }; this.w.postMessage(Object.assign({ id }, msg)); });
+    ws: [], n: 0, wait: {}, bytes: null, next: 0,
+    size() {
+      const hc = navigator.hardwareConcurrency || 2, mem = navigator.deviceMemory || 8;
+      return Math.max(1, Math.min(4, hc, mem <= 4 ? 2 : 4));
     },
-    async load(onProgress) {
-      if (this.loaded) return;
-      if (!this.w) {
-        this.w = new Worker('miai-worker.js');
-        this.w.onmessage = ({ data }) => {
-          if (data.progress != null) return onProgress && onProgress(data.progress);
-          const p = this.wait[data.id]; if (!p) return; delete this.wait[data.id];
-          data.ok ? p.res(data) : p.rej(new Error(data.error));
-        };
+    call(w, msg) {
+      return new Promise((res, rej) => { const id = ++this.n; this.wait[id] = { res, rej }; w.postMessage(Object.assign({ id }, msg)); });
+    },
+    async fetchBytes(url, onProgress) {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(url + ' を読み込めません (' + res.status + ')');
+      const total = +res.headers.get('content-length') || 0;
+      if (!res.body || !total) return new Uint8Array(await res.arrayBuffer());
+      const chunks = [], reader = res.body.getReader(); let got = 0;
+      for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); got += value.length; onProgress && onProgress(Math.min(1, got / total)); }
+      const out = new Uint8Array(got); let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; } return out;
+    },
+    async load(want, onProgress) {
+      const n = Math.min(want, this.size());
+      if (this.ws.length >= n) return;
+      if (!this.bytes) {
+        const wasm = await this.fetchBytes(new URL('mikiri.wasm', location.href).href);
+        const model = await this.fetchBytes(new URL('models/riichi-4p-2612.safetensors', location.href).href, onProgress);
+        this.bytes = { wasm, model };
       }
-      await this.call({ op: 'load', wasmUrl: new URL('mikiri.wasm', location.href).href, modelUrl: new URL('models/riichi-4p-2612.safetensors', location.href).href });
-      this.loaded = true;
+      while (this.ws.length < n) {
+        const w = new Worker('miai-worker.js');
+        w.onmessage = ({ data }) => { const p = this.wait[data.id]; if (!p) return; delete this.wait[data.id]; data.ok ? p.res(data) : p.rej(new Error(data.error)); };
+        await this.call(w, { op: 'load', wasm: this.bytes.wasm, model: this.bytes.model });
+        this.ws.push(w);
+      }
     },
     backend() {
       return {
-        session: async (seat, eastOnly, bot) => (await this.call({ op: 'session', seat, eastOnly, bot, topK: 6 })).sid,
-        feed: async (sid, events) => (await this.call({ op: 'feed', sid, events })).result
+        session: async (seat, eastOnly, bot) => {
+          const w = this.ws[this.next++ % this.ws.length];
+          const sid = (await this.call(w, { op: 'session', seat, eastOnly, bot, topK: 6 })).sid;
+          return { w, sid };
+        },
+        feed: async (h, events) => (await this.call(h.w, { op: 'feed', sid: h.sid, events })).result
       };
     },
-    reset() { return this.call({ op: 'reset' }); }
+    async reset() { this.next = 0; await Promise.all(this.ws.map(w => this.call(w, { op: 'reset' }))); }
   };
   const MB = window.MiaiBridge;
   const CPU_WAIT = { 1: 1600, 2: 1000, 3: 550, 4: 250, 5: 0 };
@@ -558,13 +578,26 @@
     const pd = S.pending; if (!pd) return;
     const o = pd.req.opts;
     S.analysis = pd.req.type === 'turn' ? analyzeTurn(S.me, o) : analyzeCall(S.me, o);
-    S.analysis.miai = S.miai && S.assistMiai ? miaiView(S.miai.advice(S.me)) : null;
-    if (S.analysis.miai && S.analysis.type === 'turn' && S.analysis.miai.best.d) S.analysis.bestK = S.analysis.miai.best.d.kind;
+    S.analysis.miai = null;
+    const useMiai = S.miai && S.assistMiai;
     $('#engine').innerHTML = `<div class="eng-rec">${esc(localComment(S.analysis))}</div>` + engineHTML(S.analysis);
+    if (useMiai) {
+      // Miai の推奨は裏で計算が終わりしだい差し替える
+      const A = S.analysis;
+      $('#engine').insertAdjacentHTML('afterbegin', '<p class="muted miai-wait">Miai が考え中…</p>');
+      S.miai.ready(S.me).then(() => {
+        if (S.analysis !== A || S.pending !== pd) return;
+        A.miai = miaiView(S.miai.advice(S.me));
+        if (A.miai && A.type === 'turn' && A.miai.best.d) A.bestK = A.miai.best.d.kind;
+        $('#engine').innerHTML = `<div class="eng-rec">${esc(localComment(A))}</div>` + engineHTML(A);
+        render();
+        if (!S.sampleOK) engineNote(A, o);
+      });
+    }
     $('#ask').disabled = !S.sampleOK;
     render();
     if (shouldAutoAsk(S.analysis)) coach('advice');
-    else if (!S.sampleOK) engineNote(S.analysis, o);
+    else if (!S.sampleOK && !useMiai) engineNote(S.analysis, o);
   }
   // Claudeなしのときは、エンジンのおすすめを相談欄に流す
   function engineNote(A, o) {
@@ -786,7 +819,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
       btn.disabled = true;
       try {
         btn.textContent = 'Miai を読み込み中…';
-        await MiaiWorker.load(p => { btn.textContent = `Miai を読み込み中… ${Math.round(p * 100)}%`; });
+        await MiaiWorker.load(miaiSeats.length, p => { btn.textContent = `Miai を読み込み中… ${Math.round(p * 100)}%`; });
         await MiaiWorker.reset();
         const t = new MB.MiaiTable(MJ, MiaiWorker.backend(), miaiSeats, { bot: 'B', onError: e => { console.warn(e); addLog('Miai でエラーが起きたので、この局は CPU 強めで代打ちします', 'warn'); } });
         await t.init(+$('#length').value === 1);
