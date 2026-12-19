@@ -591,6 +591,7 @@
         if (A.miai && A.type === 'turn' && A.miai.best.d) A.bestK = A.miai.best.d.kind;
         $('#engine').innerHTML = `<div class="eng-rec">${esc(localComment(A))}</div>` + engineHTML(A);
         render();
+        sayAdvice(A);
         if (!S.sampleOK) engineNote(A, o);
       });
     }
@@ -598,6 +599,7 @@
     render();
     if (shouldAutoAsk(S.analysis)) coach('advice');
     else if (!S.sampleOK && !useMiai) engineNote(S.analysis, o);
+    if (useMiai) say('考え中…'); else sayAdvice(S.analysis);
   }
   // Claudeなしのときは、エンジンのおすすめを相談欄に流す
   function engineNote(A, o) {
@@ -680,8 +682,10 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
       S.analysis = null; $('#engine').innerHTML = engineHTML(null);
       const rk = G.ranking().indexOf(S.me) + 1;
       postEvent(`${G.roundName()} ${G.honba}本場 開始 ・ あなたは${WIND(G.seatWind(S.me))}家 ${G.players[S.me].score}点 (${rk}位)`);
+      say(`${G.roundName()}${G.honba ? ' ' + G.honba + '本場' : ''} スタート！あなたは${WIND(G.seatWind(S.me))}家、今${rk}位だよ`);
     }
     if (type === 'discard' && d.riichi) {
+      say(d.seat === S.me ? '立直！がんばれ〜' : `${G.players[d.seat].name}が立直！危ない牌に気をつけて`);
       addLog(`${seatLabel(d.seat)} 立直 (宣言牌 ${MJ.tileName(d.tile)})`, 'rch');
       render();
       await callout('立直', 'riichi', [d.seat]);
@@ -738,6 +742,16 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     el.remove();
   }
   function showResult(d) {
+    {
+      const me = S.me, G0 = S.G;
+      if (d.kind === 'tsumo' || d.kind === 'ron') {
+        const mine = d.winners.find(w => w.seat === me);
+        if (mine) say(`やったね！ +${mine.gain.toLocaleString()}点`);
+        else if (d.kind === 'ron' && d.from === me) say('どんまい…次は押し引きを見直そう');
+        else say(`${G0.players[d.winners[0].seat].name}の和了。次いこう！`);
+      } else if (d.kind === 'draw') say(d.tenpai.includes(me) ? '流局。聴牌でよかった！' : '流局だね');
+      else say('途中流局だって');
+    }
     const G = S.G, ov = $('#result');
     let head = '', body = '';
     if (d.kind === 'tsumo' || d.kind === 'ron') {
@@ -782,6 +796,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     return `結果: 途中流局(${d.reason})`;
   }
   function showGameOver(d) {
+    { const rk = d.ranking.indexOf(S.me) + 1; say(rk === 1 ? 'トップ！おめでとう🎉' : rk === 4 ? 'ラスかぁ…もう1回やろう！' : `${rk}位！おつかれさま`); }
     const G = S.G, ov = $('#result');
     const rows = d.ranking.map((s, i) => `<tr class="${s === S.me ? 'me' : ''}"><td>${i + 1}位</td><td>${esc(G.players[s].name)}</td><td class="num"><b>${G.players[s].score.toLocaleString()}</b></td></tr>`).join('');
     ov.innerHTML = `<div class="dlg"><h2>終局</h2><table class="scores">${rows}</table><button class="primary" id="again">新しく対局する</button></div>`;
@@ -796,6 +811,17 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
   }
 
   // ---------- 開始 ----------
+  // 左のマスコットにしゃべらせる
+  function say(text) {
+    const b = $('#bubble'); if (!b) return;
+    b.textContent = text; b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
+  }
+  function sayAdvice(A) {
+    if (!S.hint) return say('じっくり考えてね');
+    if (A.miai) return say(`${A.miai.best.label}がおすすめ！（Miai ${Math.round(A.miai.best.prob * 100)}%）`);
+    const first = localComment(A).split('\n')[0].replace(/^おすすめ: /, '');
+    say(`${first}がおすすめ！`);
+  }
   function alertBox(msg) { S.startNote = msg; }
   async function start() {
     const types = ['opp1', 'opp2', 'opp3'].map(id => $('#' + id).value);
@@ -833,7 +859,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     }
     $('#setup').hidden = true;
     S.G = new MJ.Game({ players: seats, agent, emit, length: +$('#length').value });
-    $('#subline').textContent = ($('#length').value === '2' ? '四人東南戦' : '四人東風戦') + ' ・ 雀魂ルール準拠 ・ 持ち時間なし';
+    $('#subline').innerHTML = `<span>${$('#length').value === '2' ? '四人東南戦' : '四人東風戦'}</span><span>雀魂ルール準拠</span><span>持ち時間なし</span>`;
     fitTable();
     S.log = []; S.convo = []; $('#chat-log').innerHTML = '';
     if (S.startNote) { const n = document.createElement('div'); n.className = 'msg sys'; n.textContent = S.startNote; $('#chat-log').appendChild(n); S.startNote = ''; }

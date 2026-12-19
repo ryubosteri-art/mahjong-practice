@@ -38,6 +38,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f-ui);font
 header.bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px}
 header.bar h1{font-family:var(--f-tile);font-size:22px;margin:0;letter-spacing:.06em}
 header.bar .sub{color:var(--muted);font-size:12px}
+header.bar .sub span+span::before{content:" ・ "}
 header.bar .toggles{margin-left:auto;display:flex;gap:14px;flex-wrap:wrap;font-size:13px}
 header.bar label{display:flex;align-items:center;gap:5px;cursor:pointer}
 .layout{display:grid;grid-template-columns:auto 340px;grid-template-areas:"head head" "table coach";justify-content:center;gap:8px 14px;align-items:start}
@@ -45,10 +46,14 @@ header.bar label{display:flex;align-items:center;gap:5px;cursor:pointer}
 /* 横に余裕があるPCでは、タイトルと設定を卓の左に縦に並べる */
 @media (min-width:1200px){
   .layout{grid-template-columns:minmax(170px,1fr) calc(var(--bs,560px) + 24px) minmax(340px,640px);grid-template-areas:"head table coach";justify-content:stretch}
-  .layout>header.bar{flex-direction:column;align-items:flex-end;text-align:right;gap:10px;position:sticky;top:8px;margin:0;padding-top:4px}
-  header.bar h1{font-size:24px}
-  header.bar .sub{max-width:16em;word-break:keep-all;line-height:1.7}
-  header.bar .toggles{margin-left:0;flex-direction:column;align-items:flex-end;gap:10px}
+  .layout>header.bar{flex-direction:column;align-items:center;text-align:center;gap:14px;position:sticky;top:8px;margin:0;padding-top:10px}
+  header.bar h1{font-size:clamp(26px,2.2vw,34px)}
+  header.bar .sub{font-size:14px;line-height:1.7}
+  header.bar .sub span{display:block}
+  header.bar .sub span+span::before{content:none}
+  header.bar .toggles{margin-left:0;flex-direction:column;align-items:center;gap:12px;font-size:15px}
+  header.bar .speed-sel{font-size:14px}
+  header.bar .mascot{display:flex}
 }
 #table{min-width:0}
 @media (max-width:980px){.layout{grid-template-columns:minmax(0,1fr);grid-template-areas:"head" "table" "coach"}}
@@ -238,19 +243,47 @@ table.scores tr.me td{font-weight:700}
 .mrow.top .bar i{background:var(--hint)}
 .eng-sub{font-size:12px;font-weight:700;color:var(--muted);margin:8px 0 4px;border-top:1px solid var(--line);padding-top:6px}
 .speed-sel{font-family:var(--f-ui);font-size:13px;padding:2px 4px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.mascot{display:none;flex-direction:column;align-items:center;gap:6px;margin-top:10px;width:100%}
+.mascot .pai{width:min(120px,70%);height:auto;animation:bob 2.6s ease-in-out infinite}
+.mascot .bubble{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:14px;line-height:1.5;max-width:15em;word-break:keep-all;overflow-wrap:anywhere;box-shadow:0 2px 6px rgba(0,0,0,.06)}
+.mascot .bubble::after{content:"";position:absolute;left:50%;bottom:-7px;width:12px;height:12px;background:var(--panel);border-right:1px solid var(--line);border-bottom:1px solid var(--line);transform:translateX(-50%) rotate(45deg)}
+.mascot .bubble.pop{animation:pop .25s ease-out}
+.m-body{fill:var(--tile)} .m-edge{fill:var(--tile-edge)} .m-shadow{fill:rgba(0,0,0,.12)}
+.m-ink{fill:var(--hon)} .m-hi{fill:#fff} .m-cheek{fill:var(--man);opacity:.25}
+.m-mouth{fill:none;stroke:var(--hon);stroke-width:3;stroke-linecap:round}
+.m-arm{fill:none;stroke:var(--tile-edge);stroke-width:7;stroke-linecap:round}
+.m-dot{fill:var(--pin)}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+@keyframes pop{0%{transform:scale(.92)}100%{transform:scale(1)}}
+.chat-log{overflow-x:hidden}
+.msg{overflow-wrap:anywhere}
 .credits{margin-top:14px;font-size:11.5px;color:var(--muted);line-height:1.7}
 .credits a{color:inherit}
-@media (prefers-reduced-motion:reduce){.t.can{transition:none}.callout,.callout .cw,.callout .cn,.badge{animation:none}}
+@media (prefers-reduced-motion:reduce){.mascot .pai,.mascot .bubble.pop{animation:none}.t.can{transition:none}.callout,.callout .cw,.callout .cn,.badge{animation:none}}
 </style>
 
 <div class="wrap">
   <div class="layout">
     <header class="bar">
-      <h1>麻雀練習卓</h1><span class="sub" id="subline">四人東風戦 ・ 雀魂ルール準拠 ・ 持ち時間なし</span>
+      <h1>麻雀練習卓</h1><span class="sub" id="subline"><span>四人東風戦</span><span>雀魂ルール準拠</span><span>持ち時間なし</span></span>
       <div class="toggles">
         <label>CPUの速さ <select id="speed" class="speed-sel"><option value="1">1 とても遅い</option><option value="2">2 遅い</option><option value="3">3 普通</option><option value="4">4 速い</option><option value="5">5 最速</option></select></label>
         <label><input type="checkbox" id="hint"> おすすめ牌に印</label>
         <label><input type="checkbox" id="reveal"> 他家の手牌を公開(検討用)</label>
+      </div>
+      <div class="mascot" id="mascot">
+        <div class="bubble" id="bubble">対局設定を選んで、はじめよう！</div>
+        <svg class="pai" viewBox="0 0 120 150" aria-hidden="true">
+          <ellipse cx="60" cy="143" rx="34" ry="5" class="m-shadow"/>
+          <rect x="22" y="22" width="76" height="110" rx="14" class="m-edge"/>
+          <rect x="22" y="14" width="76" height="110" rx="14" class="m-body"/>
+          <path d="M22 50 Q12 62 18 74" class="m-arm"/><path d="M98 50 Q110 60 104 74" class="m-arm"/>
+          <g class="m-eyes"><ellipse cx="46" cy="60" rx="5" ry="7" class="m-ink"/><ellipse cx="74" cy="60" rx="5" ry="7" class="m-ink"/>
+          <circle cx="47.5" cy="57.5" r="1.8" class="m-hi"/><circle cx="75.5" cy="57.5" r="1.8" class="m-hi"/></g>
+          <ellipse cx="38" cy="76" rx="6" ry="3.5" class="m-cheek"/><ellipse cx="82" cy="76" rx="6" ry="3.5" class="m-cheek"/>
+          <path d="M52 78 Q60 86 68 78" class="m-mouth"/>
+          <circle cx="60" cy="104" r="9" class="m-dot"/><circle cx="60" cy="104" r="4" class="m-body"/>
+        </svg>
       </div>
     </header>
     <section id="table" aria-label="卓">
@@ -308,9 +341,9 @@ table.scores tr.me td{font-weight:700}
     <button class="primary" id="start">対局開始</button>
   </div>
 </div>
-<script>window.APP_VER="b10f4b6c"</script>
-<script src="engine.js?v=b10f4b6c"></script>
-<script src="miai-bridge.js?v=b10f4b6c"></script>
-<script src="ui.js?v=b10f4b6c"></script>
+<script>window.APP_VER="79bdb7db"</script>
+<script src="engine.js?v=79bdb7db"></script>
+<script src="miai-bridge.js?v=79bdb7db"></script>
+<script src="ui.js?v=79bdb7db"></script>
 </body>
 </html>
