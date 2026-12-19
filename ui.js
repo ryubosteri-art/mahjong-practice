@@ -5,7 +5,42 @@
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const WIND = k => MJ.NAMES[k];
   const KAN = ['一', '二', '三', '四', '五', '六', '七', '八', '九'];
-  const TYPE_LABEL = { human: 'あなた', cpu: 'CPU 標準', cpu2: 'CPU 強め', claude: 'Claude' };
+  const TYPE_LABEL = { human: 'あなた', cpu: 'CPU 標準', cpu2: 'CPU 強め', claude: 'Claude', miai: 'Miai' };
+
+  // ---------- Miai (Web Worker で推論) ----------
+  const MiaiWorker = {
+    w: null, n: 0, wait: {}, loaded: false,
+    call(msg) {
+      return new Promise((res, rej) => { const id = ++this.n; this.wait[id] = { res, rej }; this.w.postMessage(Object.assign({ id }, msg)); });
+    },
+    async load(onProgress) {
+      if (this.loaded) return;
+      if (!this.w) {
+        this.w = new Worker('miai-worker.js');
+        this.w.onmessage = ({ data }) => {
+          if (data.progress != null) return onProgress && onProgress(data.progress);
+          const p = this.wait[data.id]; if (!p) return; delete this.wait[data.id];
+          data.ok ? p.res(data) : p.rej(new Error(data.error));
+        };
+      }
+      await this.call({ op: 'load', wasmUrl: new URL('mikiri.wasm', location.href).href, modelUrl: new URL('models/riichi-4p-2612.safetensors', location.href).href });
+      this.loaded = true;
+    },
+    backend() {
+      return {
+        session: async (seat, eastOnly, bot) => (await this.call({ op: 'session', seat, eastOnly, bot, topK: 6 })).sid,
+        feed: async (sid, events) => (await this.call({ op: 'feed', sid, events })).result
+      };
+    },
+    reset() { return this.call({ op: 'reset' }); }
+  };
+  const MB = window.MiaiBridge;
+  // Miai の推奨手を画面用にまとめる
+  function miaiView(r) {
+    if (!r || !r.top_k || !r.top_k.length) return null;
+    const list = r.top_k.filter(c => c.prob >= 0.005).slice(0, 5).map(c => ({ label: MB.label(MJ, c), prob: c.prob, d: MB.discardOf(c), type: (c.mjai || {}).type }));
+    return list.length ? { list, best: list[0] } : null;
+  }
 
   const S = {
     G: null, me: 0, pending: null, reveal: false, hint: true,
@@ -320,6 +355,13 @@
 
   function engineHTML(A) {
     if (!A) return '<p class="muted">あなたの手番になると解析を表示します。</p>';
+    if (A.miai) return miaiHTML(A.miai) + '<div class="eng-sub">簡易エンジンの計算</div>' + engineHTMLBase(A);
+    return engineHTMLBase(A);
+  }
+  function miaiHTML(M) {
+    return `<div class="miai"><div class="miai-h">Miai の推奨</div>${M.list.map((c, i) => `<div class="mrow${i ? '' : ' top'}"><span class="ml">${c.d ? kindHTML(c.d.kind, 'sm') : ''}${esc(c.label)}</span><span class="bar"><i style="width:${Math.max(2, Math.round(c.prob * 100))}%"></i></span><span class="num">${Math.round(c.prob * 100)}%</span></div>`).join('')}</div>`;
+  }
+  function engineHTMLBase(A) {
     if (A.type === 'turn') {
       const rows = A.an.slice(0, 6).map(a => `<tr class="${a.k === A.bestK ? 'best' : ''}"><td>${kindHTML(a.k, 'sm')}</td><td>${shTxt(a.sh)}</td><td class="num">${a.uk}枚</td><td class="uk">${a.ukKinds.slice(0, 8).map(k => MJ.NAMES[k]).join(' ')}${a.ukKinds.length > 8 ? ' …' : ''}</td>${A.threats.length ? `<td><span class="dg d${a.d === 0 ? 0 : a.d <= 2 ? 1 : a.d <= 4 ? 2 : a.d <= 7 ? 3 : 4}">${MJ.dangerLabel(a.d)}</span></td>` : ''}</tr>`).join('');
       let ten = '';
@@ -341,6 +383,16 @@
   const cpuCallTxt = c => c.type === 'pass' ? 'スルー' : ({ ron: 'ロン', pon: 'ポン', chi: 'チー', kan: 'カン' }[c.type]);
 
   function localComment(A) {
+    if (A.miai) {
+      const M = A.miai, b = M.best, pct = x => Math.round(x * 100) + '%';
+      let s = `おすすめ: ${b.label}（Miai ${pct(b.prob)}）`;
+      if (A.type === 'turn' && b.d) {
+        const a = A.an.find(a => a.k === b.d.kind);
+        if (a) s += `\n・${shTxt(a.sh)}、受入れ ${a.uk}枚${A.threats.length ? `、立直者に対して${MJ.dangerLabel(a.d)}` : ''}`;
+      }
+      if (M.list[1]) s += `\n・次点: ${M.list[1].label} ${pct(M.list[1].prob)}`;
+      return s;
+    }
     if (A.type === 'turn') {
       if (A.tsumo) return 'おすすめ: ツモ！';
       const b = A.an.find(a => a.k === A.bestK) || A.an[0];
@@ -492,6 +544,8 @@
     const pd = S.pending; if (!pd) return;
     const o = pd.req.opts;
     S.analysis = pd.req.type === 'turn' ? analyzeTurn(S.me, o) : analyzeCall(S.me, o);
+    S.analysis.miai = S.miai && S.assistMiai ? miaiView(S.miai.advice(S.me)) : null;
+    if (S.analysis.miai && S.analysis.type === 'turn' && S.analysis.miai.best.d) S.analysis.bestK = S.analysis.miai.best.d.kind;
     $('#engine').innerHTML = `<div class="eng-rec">${esc(localComment(S.analysis))}</div>` + engineHTML(S.analysis);
     $('#ask').disabled = !S.sampleOK;
     render();
@@ -510,8 +564,9 @@
   async function agent(seat, req) {
     const p = S.G.players[seat];
     if (p.type === 'human') return humanDecide(seat, req);
-    if (req.type === 'turn') await sleep(S.speed);
+    if (req.type === 'turn') await sleep(p.type === 'miai' ? 150 : S.speed);
     if (p.type === 'claude' && S.sampleOK && req.type === 'turn') return claudeTurn(seat, req);
+    if (p.type === 'miai' && S.miai) { const r = await S.miai.decide(S.G, seat, req); if (r) return r; }
     return MJ.cpuDecide(S.G, seat, req, p.type !== 'cpu');
   }
   async function humanDecide(seat, req) {
@@ -561,6 +616,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
   // ---------- イベント ----------
   async function emit(type, d) {
     const G = S.G;
+    if (S.miai) await S.miai.onEvent(G, type, d);
     if (type === 'handStart') {
       S.log = []; addLog(`${G.roundName()} ${G.honba}本場 開始 ・ 親: ${G.players[G.dealer].name}`, 'head');
       S.analysis = null; $('#engine').innerHTML = engineHTML(null);
@@ -682,6 +738,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
   }
 
   // ---------- 開始 ----------
+  function alertBox(msg) { S.startNote = msg; }
   async function start() {
     const types = ['opp1', 'opp2', 'opp3'].map(id => $('#' + id).value);
     S.freq = $('#freq').value; $('#freq2').value = S.freq; S.tier = $('#tier').value; S.oppTier = $('#oppTier').value; saveSettings();
@@ -696,10 +753,31 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
         seats.push({ name: types.filter(x => x === t).length > 1 ? base + ' ' + 'ABC'[cnt[t] - 1] : base, type: t });
       }
     }
+    S.assistMiai = $('#assist').value === 'miai';
+    S.miai = null;
+    const miaiSeats = [0, 1, 2, 3].filter(s => seats[s].type === 'miai' || (s === S.me && S.assistMiai));
+    if (miaiSeats.length) {
+      const btn = $('#start'), label = btn.textContent;
+      btn.disabled = true;
+      try {
+        btn.textContent = 'Miai を読み込み中…';
+        await MiaiWorker.load(p => { btn.textContent = `Miai を読み込み中… ${Math.round(p * 100)}%`; });
+        await MiaiWorker.reset();
+        const t = new MB.MiaiTable(MJ, MiaiWorker.backend(), miaiSeats, { bot: 'B', onError: e => { console.warn(e); addLog('Miai でエラーが起きたので、この局は CPU 強めで代打ちします', 'warn'); } });
+        await t.init(+$('#length').value === 1);
+        S.miai = t;
+      } catch (e) {
+        console.error(e);
+        seats.forEach(p => { if (p.type === 'miai') { p.type = 'cpu2'; p.name = p.name.replace('Miai', 'CPU 強め'); } });
+        S.assistMiai = false;
+        alertBox('Miai を読み込めなかったので、CPU 強めと簡易エンジンで始めます。(' + e.message + ')');
+      } finally { btn.disabled = false; btn.textContent = label; }
+    }
     $('#setup').hidden = true;
     S.G = new MJ.Game({ players: seats, agent, emit, length: +$('#length').value });
     $('#subline').textContent = ($('#length').value === '2' ? '四人東南戦' : '四人東風戦') + ' ・ 雀魂ルール準拠 ・ 持ち時間なし';
     S.log = []; S.convo = []; $('#chat-log').innerHTML = '';
+    if (S.startNote) { const n = document.createElement('div'); n.className = 'msg sys'; n.textContent = S.startNote; $('#chat-log').appendChild(n); S.startNote = ''; }
     try { await S.G.run(); } catch (e) { console.error(e); addLog('エラーが起きました: ' + e.message, 'warn'); }
   }
 

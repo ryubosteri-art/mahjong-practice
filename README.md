@@ -1,18 +1,30 @@
 # 麻雀練習卓
 
-CPU相手に四人東風戦(設定で東南戦も可)を打ちながら、エンジン解析を見て練習できるWebページ。
+CPUやMiai相手に四人東風戦(設定で東南戦も可)を打ちながら、推奨手と解析を見て練習できるWebページ。
 ブラウザだけで動くので、リンクを開くだけで遊べる(アカウント・インストール不要)。
 
 ## できること
 - 雀魂ルール準拠の四人麻雀(赤ドラ3枚、喰いタンあり、途中流局あり)
-- 対戦相手: CPU 標準 / CPU 強め
-- アシスタント: 打牌・鳴き・立直のおすすめと、打牌候補ごとの向聴数・受入れ枚数・安全度、聴牌時の役と打点
+- 対戦相手: Miai / CPU 強め / CPU 標準
+- アシスタント: Miai の推奨手(候補ごとの確率)と、簡易エンジンの向聴数・受入れ枚数・安全度・聴牌時の役と打点
 - 持ち時間なし、他家の手牌公開(検討用)
 
 ## ファイル
 - `index.html` : 画面
-- `engine.js`  : 牌・向聴数・役/符/点数計算・対局進行・CPU
-- `ui.js`      : 画面とアシスタント
+- `engine.js` : 牌・向聴数・役/符/点数計算・対局進行・CPU
+- `ui.js` : 画面とアシスタント
+- `miai-bridge.js` : 対局の進行を MJAI イベントに変換して Miai に渡す
+- `miai-worker.js`, `miai.js` : Miai をブラウザの別スレッドで動かす
+- `mikiri.wasm` : 推論エンジン Mikiri をブラウザ向けにビルドしたもの
+- `models/riichi-4p-2612.safetensors` : Miai の四人麻雀モデル
+
+## クレジットとライセンス
+- 麻雀AI: **Miai Mahjong by nanomena** — https://riichi.miai.moe/
+- モデル `models/riichi-4p-2612.safetensors` は Miai Riichi Viewer 0.90.build261217 に同梱のものを改変せずに再配布している。
+  ライセンスは Miai Model License 1.0(全文: [MODEL-LICENSE.txt](MODEL-LICENSE.txt))、Copyright (c) 2026 nanomena。
+- 推論エンジン [Mikiri](https://github.com/nanomena/mikiri) は MIT License(全文: [LICENSE-mikiri.txt](LICENSE-mikiri.txt))、Copyright (c) 2026 nanomena。
+  `mikiri.wasm` は Emscripten の代わりに wasi-sdk 35 でビルドしたもの。ブラウザで設定ファイルを読めないため、`src/mikiri/riichi/bots.cpp` で `mikiri.json` の内容を埋め込む変更だけを加えている。
+- Miai の作者の希望により、オンライン対局中のリアルタイム補助には使わないこと。
 
 ## 公開
 Settings → Pages で `main` ブランチの `/ (root)` を選ぶと公開される。

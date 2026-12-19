@@ -216,6 +216,17 @@ table.scores tr.me td{font-weight:700}
 @keyframes bd-in{0%{opacity:0;transform:translate(-50%,-50%) scale(1.25)}20%{opacity:1;transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{opacity:0}}
 @keyframes co-pop{0%{transform:scale(2.2);opacity:0}18%{transform:scale(1);opacity:1}82%{transform:scale(1);opacity:1}100%{transform:scale(1.05);opacity:0}}
 @keyframes co-bg{0%{opacity:0}15%{opacity:1}85%{opacity:1}100%{opacity:0}}
+.miai{display:flex;flex-direction:column;gap:4px;margin-bottom:8px}
+.miai-h{font-size:12px;font-weight:700;color:var(--muted)}
+.mrow{display:grid;grid-template-columns:minmax(0,1fr) 90px 3em;gap:8px;align-items:center;font-size:13px}
+.mrow.top{font-weight:700}
+.mrow .ml{display:flex;gap:6px;align-items:center;min-width:0}
+.mrow .bar{height:8px;border-radius:4px;background:color-mix(in srgb,var(--line) 70%,transparent);overflow:hidden}
+.mrow .bar i{display:block;height:100%;background:var(--go);border-radius:4px}
+.mrow.top .bar i{background:var(--hint)}
+.eng-sub{font-size:12px;font-weight:700;color:var(--muted);margin:8px 0 4px;border-top:1px solid var(--line);padding-top:6px}
+.credits{margin-top:14px;font-size:11.5px;color:var(--muted);line-height:1.7}
+.credits a{color:inherit}
 @media (prefers-reduced-motion:reduce){.t.can{transition:none}.callout,.callout .cw,.callout .cn,.badge{animation:none}}
 </style>
 
@@ -248,6 +259,11 @@ table.scores tr.me td{font-weight:700}
       <details><summary>対局ログ</summary><ol id="log"></ol></details>
     </aside>
   </div>
+  <footer class="credits">
+    AI: <a href="https://riichi.miai.moe/" target="_blank" rel="noopener">Miai Mahjong by nanomena</a>
+    ・モデルは <a href="MODEL-LICENSE.txt">Miai Model License 1.0</a>(© 2026 nanomena、改変なし)
+    ・推論エンジン <a href="https://github.com/nanomena/mikiri" target="_blank" rel="noopener">Mikiri</a> (<a href="LICENSE-mikiri.txt">MIT</a>、© 2026 nanomena、ブラウザ向けにビルド)
+  </footer>
 </div>
 
 <div class="ov" id="result" hidden></div>
@@ -260,23 +276,26 @@ table.scores tr.me td{font-weight:700}
     </div>
     <div class="group">
       <h3>対戦相手</h3>
-      <div class="row"><label for="opp1">相手 1</label><select id="opp1"><option value="cpu2">CPU 強め</option><option value="cpu">CPU 標準</option></select></div>
-      <div class="row"><label for="opp2">相手 2</label><select id="opp2"><option value="cpu2" selected>CPU 強め</option><option value="cpu">CPU 標準</option></select></div>
-      <div class="row"><label for="opp3">相手 3</label><select id="opp3"><option value="cpu2">CPU 強め</option><option value="cpu" selected>CPU 標準</option></select></div>
+      <div class="row"><label for="opp1">相手 1</label><select id="opp1"><option value="miai" selected>Miai</option><option value="cpu2">CPU 強め</option><option value="cpu">CPU 標準</option></select></div>
+      <div class="row"><label for="opp2">相手 2</label><select id="opp2"><option value="miai" selected>Miai</option><option value="cpu2">CPU 強め</option><option value="cpu">CPU 標準</option></select></div>
+      <div class="row"><label for="opp3">相手 3</label><select id="opp3"><option value="miai" selected>Miai</option><option value="cpu2">CPU 強め</option><option value="cpu">CPU 標準</option></select></div>
       <div class="row" hidden><label for="oppTier">Claude</label><select id="oppTier"><option value="quick">速い</option></select></div>
-      <p class="note">CPU 強めは押し引き・鳴き判断を入れた牌効率型です。</p>
+      <p class="note">Miai は自己対戦の強化学習で作られた麻雀AIです(1打ごとに少し考えます)。CPU 強めは押し引き・鳴き判断を入れた牌効率型です。</p>
     </div>
     <div class="group">
       <h3>アシスタント</h3>
+      <div class="row"><label for="assist">推奨手</label><select id="assist"><option value="miai" selected>Miai</option><option value="engine">簡易エンジン</option></select></div>
       <div class="row"><label for="freq">おすすめ表示</label><select id="freq"><option value="every">毎打牌</option><option value="key">重要な場面のみ(鳴き・立直・押し引き)</option><option value="manual">出さない(解析欄だけ)</option></select></div>
       <div class="row" hidden><label for="tier">思考</label><select id="tier"><option value="quick">速い</option></select></div>
       <div class="row" id="keyrow" hidden><label for="apikey">APIキー</label><input id="apikey" type="password" placeholder="sk-ant-…" autocomplete="off" style="font:inherit;padding:4px 6px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink);min-width:0"></div>
       <p class="note" id="claude-note" hidden>Claudeが使えるか確認しています…</p>
     </div>
+    <p class="note">Miai を使うときは、最初に約50MBのデータを読み込みます(2回目以降はブラウザに保存されたものを使います)。</p>
     <button class="primary" id="start">対局開始</button>
   </div>
 </div>
 <script src="engine.js"></script>
+<script src="miai-bridge.js"></script>
 <script src="ui.js"></script>
 </body>
 </html>
