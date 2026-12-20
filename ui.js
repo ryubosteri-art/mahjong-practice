@@ -730,11 +730,15 @@
 - 日本語のくだけた口調。前置き・挨拶・まとめは不要。最大8行`;
   const DENIED = ['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'];
   let coachCtl = null, coachKind = '', coachEl = null;
+  // スマホ(卓の下に相談欄が来る幅)では最新のアドバイスを欄の先頭に出す
+  const newestTop = () => window.matchMedia('(max-width:980px)').matches;
   function msgAdd(cls, text, meta) {
     const think = /thinking/.test(cls); const el = document.createElement('div'); el.className = 'msg ' + cls.replace('thinking', '').trim();
     if (meta) { const m = document.createElement('div'); m.className = 'meta'; m.textContent = meta; el.appendChild(m); }
     const body = document.createElement('div'); body.className = 'body' + (think ? ' thinking' : ''); body.textContent = text; el.appendChild(body);
-    const log = $('#chat-log'); log.appendChild(el); log.scrollTop = log.scrollHeight;
+    const log = $('#chat-log');
+    if (newestTop()) { log.insertBefore(el, log.firstChild); log.scrollTop = 0; }
+    else { log.appendChild(el); log.scrollTop = log.scrollHeight; }
     return body;
   }
   function junme() { return S.G.h.P[S.me].river.length + 1; }
