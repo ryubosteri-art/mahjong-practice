@@ -281,6 +281,24 @@ table.scores tr.me td{font-weight:700}
 .msg{overflow-wrap:anywhere}
 .credits{margin-top:14px;font-size:11.5px;color:var(--muted);line-height:1.7}
 .credits a{color:inherit}
+/* 立体感: 牌の厚み (白い面 → 象牙色の胴 → 背の色) と落ち影 */
+.t{background:linear-gradient(180deg,#fffef9 0%,var(--tile) 60%,#efe6cf 100%);
+  box-shadow:0 calc(var(--w)*.05) 0 #e4d8bb,0 calc(var(--w)*.11) 0 var(--tile-back2),0 calc(var(--w)*.15) calc(var(--w)*.1) rgba(0,0,0,.32)}
+.hand .t{box-shadow:0 calc(var(--w)*.06) 0 #e4d8bb,0 calc(var(--w)*.14) 0 var(--tile-back2),0 calc(var(--w)*.2) calc(var(--w)*.14) rgba(0,0,0,.35)}
+.rrow{height:calc(var(--w)*1.36 + var(--w)*.1)}
+.t.back{background:linear-gradient(175deg,var(--tile-back) 0%,var(--tile-back2) 100%);
+  box-shadow:0 calc(var(--w)*.06) 0 #efe4c9,0 calc(var(--w)*.12) 0 #d3c6a6,0 calc(var(--w)*.16) calc(var(--w)*.1) rgba(0,0,0,.3)}
+.t.resv{box-shadow:0 0 0 3px var(--accent),0 calc(var(--w)*.06) 0 #e4d8bb,0 calc(var(--w)*.14) 0 var(--tile-back2)}
+.t.wint{box-shadow:0 0 0 2px var(--win),0 calc(var(--w)*.05) 0 #e4d8bb,0 calc(var(--w)*.11) 0 var(--tile-back2)}
+.t.sm,.t.mini{box-shadow:0 1px 0 #e4d8bb,0 2px 0 var(--tile-back2),0 2px 3px rgba(0,0,0,.25)}
+
+/* 立体表示 (試験中): 卓を奥に倒して斜めから見る。自分の手牌は卓の外で立ったまま */
+body.tilt .board{transform:perspective(calc(var(--bs,560px)*2.4)) rotateX(24deg);transform-origin:50% 100%;transform-style:preserve-3d;
+  margin-top:calc(var(--bs,560px)*-.06)}
+body.tilt .layer{transform-style:preserve-3d}
+body.tilt .callout{transform:rotateX(-24deg);transform-origin:50% 60%}
+body.tilt #table{background-image:radial-gradient(ellipse at 50% 30%,rgba(255,255,255,.16),transparent 65%),linear-gradient(180deg,rgba(0,0,0,.12),transparent 30%)}
+
 @media (prefers-reduced-motion:reduce){.mascot .pai,.mascot .bubble.pop{animation:none}.t.can{transition:none}.callout,.callout .cw,.callout .cn,.badge{animation:none}}
 </style>
 
@@ -292,6 +310,7 @@ table.scores tr.me td{font-weight:700}
         <label>CPUの速さ <select id="speed" class="speed-sel"><option value="1">1 とても遅い</option><option value="2">2 遅い</option><option value="3">3 普通</option><option value="4">4 速い</option><option value="5">5 最速</option></select></label>
         <label><input type="checkbox" id="hint"> おすすめ牌に印</label>
         <label><input type="checkbox" id="reveal"> 他家の手牌を公開(検討用)</label>
+        <label><input type="checkbox" id="tilt"> 立体表示(試験中)</label>
         <button type="button" id="stats-btn" class="stats-btn">📊 成績を見る</button>
       </div>
       <div class="mascot" id="mascot">
@@ -370,10 +389,10 @@ table.scores tr.me td{font-weight:700}
     <button class="primary" id="start">対局開始</button>
   </div>
 </div>
-<script>window.APP_VER="6bb8efd6"</script>
-<script src="engine.js?v=6bb8efd6"></script>
-<script src="miai-bridge.js?v=6bb8efd6"></script>
-<script src="pxr-bridge.js?v=6bb8efd6"></script>
-<script src="ui.js?v=6bb8efd6"></script>
+<script>window.APP_VER="bc154458"</script>
+<script src="engine.js?v=bc154458"></script>
+<script src="miai-bridge.js?v=bc154458"></script>
+<script src="pxr-bridge.js?v=bc154458"></script>
+<script src="ui.js?v=bc154458"></script>
 </body>
 </html>

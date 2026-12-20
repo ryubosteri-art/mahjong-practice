@@ -100,8 +100,8 @@
     sample: null, sampleOK: false, adviceCtl: null, adviceKey: '',
     resultWait: null, convo: [], speedLv: 3, log: [], analysis: null, riichiMode: false, chiPick: false, kanPick: false
   };
-  try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint, speedLv: sv.speedLv || S.speedLv, rule: sv.rule === 'tenhou' ? 'tenhou' : 'majsoul' }); } catch (e) { }
-  const saveSettings = () => { try { localStorage.setItem('mj-settings', JSON.stringify({ freq: S.freq, tier: S.tier, hint: S.hint, speedLv: S.speedLv, rule: S.rule })); } catch (e) { } };
+  try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint, speedLv: sv.speedLv || S.speedLv, tilt: !!sv.tilt, rule: sv.rule === 'tenhou' ? 'tenhou' : 'majsoul' }); } catch (e) { }
+  const saveSettings = () => { try { localStorage.setItem('mj-settings', JSON.stringify({ freq: S.freq, tier: S.tier, hint: S.hint, speedLv: S.speedLv, tilt: S.tilt, rule: S.rule })); } catch (e) { } };
 
   // ---------- 牌 ----------
   // 筒子・索子は SVG で絵柄を描く (viewBox 30x40)
@@ -1174,7 +1174,9 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     const top = table.getBoundingClientRect().top + scrollY;
     const actions = 48, gaps = 10 + 8, pad = 24, bottom = 8, lift = 10;
     // 手牌1枚の幅 = 卓の幅 / 15.5、手牌の高さ ≒ 幅 × 1.43
-    const byHeight = (innerHeight - top - actions - gaps - pad - bottom - lift) / (1 + 1.43 / 15.5);
+    // 立体表示では卓が奥に倒れて低く見えるぶん、少し大きくできる
+    const flat = document.body.classList.contains('tilt') ? 0.88 : 1;
+    const byHeight = (innerHeight - top - actions - gaps - pad - bottom - lift) / (flat + 1.6 / 15.5);
     const side = matchMedia('(min-width:1200px)').matches ? 184 : 0;
     const byWidth = innerWidth - 32 - 340 - 14 - side - pad;
     const bs = Math.floor(Math.max(360, Math.min(byHeight, byWidth, 1200)));
@@ -1192,6 +1194,8 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     $('#start').onclick = start;
     $('#ask').onclick = () => coach('advice');
     $('#reveal').onchange = e => { S.reveal = e.target.checked; render(); };
+    $('#tilt').checked = !!S.tilt; document.body.classList.toggle('tilt', !!S.tilt);
+    $('#tilt').onchange = e => { S.tilt = e.target.checked; document.body.classList.toggle('tilt', S.tilt); saveSettings(); fitTable(); };
     $('#speed').value = String(S.speedLv);
     $('#rule').value = S.rule || 'majsoul';
     $('#stats-btn').onclick = () => showStats(false);
