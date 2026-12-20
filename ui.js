@@ -803,7 +803,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     if (r.ura) L.push(`<li><span>・裏ドラ</span><span>${r.ura}飜</span></li>`);
     return L.join('');
   }
-  // 和了・立直の瞬間に卓の上へ「ロン」「ツモ」「立直」を約1秒表示する
+  // 和了・立直の瞬間に卓の上へ「ロン」「ツモ」「立直」を約1.5秒表示する
   async function callout(word, cls, seats) {
     const board = document.querySelector('#table .board');
     if (!board) return;
@@ -814,10 +814,10 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     el.setAttribute('role', 'status');
     el.innerHTML = `<span class="cw">${word}</span><span class="cn">${esc(names)}</span>`;
     board.appendChild(el);
-    await sleep(1100);
+    await sleep(1500);
     el.remove();
   }
-  // 鳴きは控えめに: 鳴いた人の側に小さく約0.7秒
+  // 鳴きは控えめに: 鳴いた人の側に小さく約1.1秒
   async function callBadge(word, seat) {
     const board = document.querySelector('#table .board');
     if (!board) return;
@@ -826,7 +826,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     el.setAttribute('role', 'status');
     el.textContent = word;
     board.appendChild(el);
-    await sleep(700);
+    await sleep(1100);
     el.remove();
   }
   function showResult(d) {
