@@ -730,8 +730,8 @@
 - 日本語のくだけた口調。前置き・挨拶・まとめは不要。最大8行`;
   const DENIED = ['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'];
   let coachCtl = null, coachKind = '', coachEl = null;
-  // スマホ(卓の下に相談欄が来る幅)では最新のアドバイスを欄の先頭に出す
-  const newestTop = () => window.matchMedia('(max-width:980px)').matches;
+  // 最新のアドバイスを欄の先頭に出す(PC・スマホ共通)
+  const newestTop = () => true;
   function msgAdd(cls, text, meta) {
     const think = /thinking/.test(cls); const el = document.createElement('div'); el.className = 'msg ' + cls.replace('thinking', '').trim();
     if (meta) { const m = document.createElement('div'); m.className = 'meta'; m.textContent = meta; el.appendChild(m); }
@@ -1039,6 +1039,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     Stats.onEvent(G, type, d);
     if (type === 'handStart') {
       S.reserve = null; S.handOrder = null;
+      if (S.handsSeen++) $('#chat-log').innerHTML = ''; // 1局ごとにアドバイス欄をクリーンアップ(初回は開始メモを残す)
       S.log = []; addLog(`${G.roundName()} ${G.honba}本場 開始 ・ 親: ${G.players[G.dealer].name}`, 'head');
       S.analysis = null; $('#engine').innerHTML = engineHTML(null);
       const rk = G.ranking().indexOf(S.me) + 1;
@@ -1254,7 +1255,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     Stats.startGame(S.G);
     $('#subline').innerHTML = `<span>${NPL === 3 ? '三人' : '四人'}${$('#length').value === '2' ? '東南戦' : '東風戦'}</span><span>${S.rule === 'tenhou' ? '天鳳ルール準拠' : '雀魂ルール準拠'}</span><span>持ち時間なし</span>`;
     fitTable();
-    S.log = []; S.convo = []; $('#chat-log').innerHTML = '';
+    S.log = []; S.convo = []; S.handsSeen = 0; $('#chat-log').innerHTML = '';
     if (S.startNote) { const n = document.createElement('div'); n.className = 'msg sys'; n.textContent = S.startNote; $('#chat-log').appendChild(n); S.startNote = ''; }
     try { await S.G.run(); } catch (e) { console.error(e); addLog('エラーが起きました: ' + e.message, 'warn'); }
   }
