@@ -493,6 +493,63 @@
   }
   const cpuCallTxt = c => c.type === 'pass' ? 'スルー' : ({ ron: 'ロン', pon: 'ポン', chi: 'チー', kan: 'カン' }[c.type]);
 
+  // おすすめ打牌の「狙い」を手牌から推測する (AI は理由を返さないので、あくまで推測)
+  function intentNote(A, k) {
+    const G = S.G, P = G && G.h && G.h.P[S.me];
+    if (!P || A.type !== 'turn' || k == null || k < 0 || P.riichi) return '';
+    const N = x => MJ.NAMES[x];
+    const meldK = P.melds.flatMap(m => m.tiles.map(id => id >> 2));
+    // 作戦の候補は切る前の手牌 (14枚) で見て、切る牌がそれに使えるかを調べる
+    const before = P.hand.map(id => id >> 2);
+    const c = new Array(34).fill(0); before.forEach(x => c[x]++);
+    const all = before.concat(meldK), yao = x => x >= 27 || x % 9 === 0 || x % 9 === 8;
+    const yh = x => MJ.isYakuhai(G, S.me, x);
+    const plans = [];   // [名前, その作戦に k が使えるか]
+    // 役牌: 対子・刻子(鳴き含む)がある役牌
+    const yk = [...new Set(all.filter(x => yh(x) && (c[x] >= 2 || P.melds.some(m => m.type !== 'chi' && (m.tiles[0] >> 2) === x))))];
+    if (yk.length) plans.push([`役牌(${yk.map(N).join('・')})`, yh(k) && yk.includes(k)]);
+    // 混一色・清一色
+    for (let s = 0; s < 3; s++) {
+      const inS = all.filter(x => x < 27 && Math.floor(x / 9) === s).length, hon = all.filter(x => x >= 27).length, other = all.length - inS - hon;
+      const sn = ['萬子', '筒子', '索子'][s];
+      if (other === 0 && hon === 0 && inS >= 10) plans.push([`${sn}の清一色`, k < 27 && Math.floor(k / 9) === s]);
+      else if (other <= 4 && inS >= 4 && inS + hon >= 9) plans.push([`${sn}の混一色`, k >= 27 || Math.floor(k / 9) === s]);
+    }
+    // チャンタ: 4〜6 がほとんどなく、么九牌が多い
+    const mid = all.filter(x => x < 27 && x % 9 >= 3 && x % 9 <= 5).length, nYao = all.filter(yao).length;
+    if (mid <= 2 && nYao >= 6 && !P.melds.some(m => m.type === 'chi' && m.tiles.every(id => !yao(id >> 2)))) plans.push(['チャンタ', !(k < 27 && k % 9 >= 3 && k % 9 <= 5)]);
+    // タンヤオ: 么九牌がほとんどない
+    if (nYao <= 3 && !meldK.some(yao)) plans.push(['タンヤオ', !yao(k)]);
+    // 対子が多い: 七対子・対々
+    const pairs = c.filter(n => n >= 2).length;
+    if (!P.melds.some(m => m.type === 'chi') && pairs >= 4) plans.push([P.melds.length ? '対々' : '七対子・対々', c[k] >= 2]);
+    const out = [];
+    const a = A.an.find(x => x.k === k), bestUk = Math.max(...A.an.filter(x => x.sh === A.an[0].sh).map(x => x.uk));
+    if (A.threats.length && a && a.d != null && a.d <= 2 && A.an.some(x => x.sh < a.sh || (x.sh === a.sh && x.uk > a.uk && x.d > 4)))
+      out.push(`立直者がいるので、安全な${N(k)}を選んでいる(${MJ.dangerLabel(a.d)})`);
+    // 聴牌をとる打牌: 作戦の話より、待ちの話
+    if (a && a.sh === 0) {
+      const ten = A.an.filter(x => x.sh === 0), mx = Math.max(...ten.map(x => x.uk));
+      out.push(a.uk === mx ? '聴牌をとる打牌(受入れが一番多い形)' : '聴牌をとる打牌。受入れより打点・待ちの良さ・安全を優先していそう');
+      return '・狙い(推測): ' + out.join(' ／ ');
+    }
+    // 役牌の対子を崩す打牌
+    if (yh(k) && c[k] >= 2) {
+      out.push(`${N(k)}の対子を崩す(ほかの形を優先)`);
+      for (let i = plans.length - 1; i >= 0; i--) if (plans[i][0].startsWith('役牌') && yk.length === 1) plans.splice(i, 1);
+    }
+    if (plans.length) {
+      out.push(plans.map(p => p[0]).join('・'));
+      const useless = plans.every(p => !p[1]);
+      if (useless) out.push(`打${N(k)}はどの狙いにも使わない牌`);
+      else if (plans.some(p => !p[1])) out.push(`打${N(k)}は${plans.filter(p => !p[1]).map(p => p[0]).join('・')}に使わない牌`);
+    }
+    if (a && a.sh === A.an[0].sh && a.uk === bestUk) out.push('受入れが一番多い打牌');
+    else if (a && a.sh > A.an[0].sh) out.push('向聴数を戻してでも手の形や打点・安全を優先');
+    if (yh(k) && P.hand.filter(id => (id >> 2) === k).length === 1 && G.visible(S.me)[k] >= 2) out.push(`${N(k)}は他で見えていて重なりにくい`);
+    return out.length ? '・狙い(推測): ' + out.join(' ／ ') : '';
+  }
+
   function localComment(A) {
     if (A.miai) {
       const M = A.miai, b = M.best, pct = x => Math.round(x * 100) + '%';
@@ -500,6 +557,7 @@
       if (A.type === 'turn' && b.d) {
         const a = A.an.find(a => a.k === b.d.kind);
         if (a) s += `\n・${shTxt(a.sh)}、受入れ ${a.uk}枚${A.threats.length ? `、立直者に対して${MJ.dangerLabel(a.d)}` : ''}`;
+        const why = intentNote(A, b.d.kind); if (why) s += '\n' + why;
       }
       if (M.list[1]) s += `\n・次点: ${M.list[1].label} ${pct(M.list[1].prob)}`;
       return s;
@@ -510,6 +568,7 @@
       const t = A.tenpai.find(t => t.k === b.k);
       let s = `おすすめ: 打${MJ.NAMES[b.k]}${t && t.canR ? 'で立直' : ''}\n・${shTxt(b.sh)}、受入れ ${b.uk}枚`;
       if (A.threats.length) s += `\n・立直者あり。打${MJ.NAMES[b.k]}は${MJ.dangerLabel(b.d)}`;
+      const why = intentNote(A, b.k); if (why) s += '\n' + why;
       return s;
     }
     return `おすすめ: ${cpuCallTxt(A.cpu)}`;
