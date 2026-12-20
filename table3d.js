@@ -237,8 +237,36 @@ function seatGroup(s, st) {
     mx -= 0.35;
   });
   grp.rotation.y = s.r * Math.PI / 2;
+  grp.userData.half = Math.max(total / 2, 3);
   return grp;
 }
+
+// 相手の名前札 (HTML)。手牌の列の端 (画面で見て奥側) に置く
+function nameTags(groups) {
+  lastGroups = groups;
+  let box = host.querySelector(':scope > .ntags');
+  if (!box) { box = document.createElement('div'); box.className = 'ntags'; host.appendChild(box); }
+  const w = host.clientWidth, h = host.clientHeight || w, v = new THREE.Vector3();
+  const html = [];
+  groups.forEach(([s, g]) => {
+    if (s.r === 0) return;
+    g.updateMatrixWorld(true);
+    const at = (x, z) => { v.set(x, 1.4, z).applyMatrix4(g.matrixWorld).project(camera); return { x: (v.x + 1) / 2 * w, y: (1 - v.y) / 2 * h }; };
+    const half = g.userData.half + 0.4;
+    let p;
+    if (s.r === 2) p = at(0, 10.1 + 1.6); // 対面: 手牌の奥
+    else { const a = at(-half, 10.1), b = at(half, 10.1); p = a.y < b.y ? a : b; p.y -= 14; } // 上家・下家: 手牌の列の奥の端
+    html.push(`<div class="ntag r${s.r} t-${s.type || ''}${s.turn ? ' turn' : ''}" style="left:${p.x.toFixed(0)}px;top:${p.y.toFixed(0)}px"><span class="ni">${s.icon || ''}</span>${esc3(s.name)}</div>`);
+  });
+  box.innerHTML = html.join('');
+  // 画面の端からはみ出さないように寄せる
+  box.querySelectorAll('.ntag').forEach(el => {
+    const hw = el.offsetWidth / 2 + 4, x = parseFloat(el.style.left);
+    el.style.left = Math.min(w - hw, Math.max(hw, x)) + 'px';
+  });
+}
+const esc3 = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let lastGroups = null;
 
 function draw() { if (ready && host) renderer.render(scene, camera); }
 function fit() {
@@ -249,6 +277,7 @@ function fit() {
   camera.position.set(0, 27, 15.5); camera.lookAt(0, 0, -0.9);
   camera.updateProjectionMatrix();
   draw();
+  if (lastGroups) nameTags(lastGroups);
 }
 
 function clear(g) {
@@ -270,18 +299,19 @@ export const Table3D = {
     fit();
     if (pending) { this.update(pending); pending = null; }
   },
-  unmount() { if (renderer && renderer.domElement.parentNode) renderer.domElement.remove(); host = null; },
+  unmount() { if (renderer && renderer.domElement.parentNode) renderer.domElement.remove(); if (host) { const b = host.querySelector(':scope > .ntags'); if (b) b.remove(); } host = null; },
   update(st) {
     if (!ready || !host) { pending = st; return; }
     clear(root);
     doraSet = new Set(st.doraKinds || []); sparkles = [];
-    st.seats.forEach(s => root.add(seatGroup(s, st)));
+    const groups = st.seats.map(s => { const g = seatGroup(s, st); root.add(g); return [s, g]; });
     // ドラ表示牌 (中央の箱の上、大きめに)
     const n = st.dora.length, sc = 0.85, step = W * sc + 0.08;
     st.dora.forEach((id, i) => { const t = tile(id, { noDora: true }); t.scale.setScalar(sc); t.position.set((i - (n - 1) / 2) * step, 0.5, 0.55); root.add(t); });
     paintPanel(st);
     renderer.shadowMap.needsUpdate = true;
     draw();
+    nameTags(groups);
     if (sparkles.length) startAnim();
   },
   fit

@@ -5,6 +5,7 @@
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const WIND = k => MJ.NAMES[k];
   const KAN = ['一', '二', '三', '四', '五', '六', '七', '八', '九'];
+  const TYPE_ICON = { human: '🙂', cpu: '🎲', cpu2: '🔥', claude: '✨', miai: '🧠', pxr: '⚡' };
   const TYPE_LABEL = { human: 'あなた', cpu: 'CPU 標準', cpu2: 'CPU 強め', claude: 'Claude', miai: 'Miai', pxr: 'pxr' };
 
   // ---------- Miai (Web Worker で推論) ----------
@@ -216,7 +217,7 @@
       edge = `<div class="edge"><span class="hand-s">${body.map(t).join('')}${showDrawn ? `<span class="dgap"></span>${t(P.drawn)}` : ''}</span><span class="melds-s">${P.melds.map(m => meldHTML(m, s)).join('')}${kitaHTML(P)}</span></div>`;
     }
     return `<div class="layer r${r}">
-      <div class="plate${turn}"><span class="wind">${WIND(G.seatWind(s))}</span><span class="pn">${esc(p.name)}</span><span class="sc">${p.score.toLocaleString()}</span>${stick}</div>
+      <div class="plate${turn}"><span class="wind">${WIND(G.seatWind(s))}</span><span class="pn">${s === S.me ? '' : (TYPE_ICON[p.type] || '') + ' '}${esc(p.name)}</span><span class="sc">${p.score.toLocaleString()}</span>${stick}</div>
       <div class="riv">${riverHTML(s)}</div>${edge}</div>`;
   }
   // 抜いた北 (三麻)
@@ -248,7 +249,7 @@
         return { tiles: rest };
       });
       if (P.kita && P.kita.length) melds.push({ tiles: P.kita.map(id => ({ id })) }); // 抜いた北は鳴きの横に表向きで
-      seats.push({ r, wind: WIND(G.seatWind(s)), name: p.name, score: p.score, turn: h.turn === s, riichi: !!P.riichi, river, hand, drawn, melds: r === 0 ? [] : melds, show: !!S.reveal });
+      seats.push({ r, wind: WIND(G.seatWind(s)), name: p.name, icon: TYPE_ICON[p.type] || '', type: p.type, score: p.score, turn: h.turn === s, riichi: !!P.riichi, river, hand, drawn, melds: r === 0 ? [] : melds, show: !!S.reveal });
     }
     const dora = []; for (let i = 0; i < h.doraCount; i++) dora.push(h.doraInds[i]);
     return { round: G.roundName(), honba: G.honba, kyotaku: G.kyotaku, wall: h.wall.length, dora, doraKinds: doraKinds(), seats };
