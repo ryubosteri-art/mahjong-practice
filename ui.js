@@ -362,7 +362,7 @@
     if (r.type !== 'pass') S.reserve = null;
     if (coachKind === 'advice') stopCoach('(打牌したので中断)');
     const act = r.type === 'discard' ? `打${MJ.tileName(r.tile)}${r.riichi ? 'で立直' : ''}` : ({ tsumo: 'ツモ和了', ron: 'ロン', pon: 'ポン', chi: 'チー', kan: 'カン', ankan: '暗槓', kakan: '加槓', pass: 'スルー', kyuushu: '九種九牌で流局' })[r.type];
-    if (act && S.convo) S.convo.push({ role: 'user', content: `[あなたの選択] ${act}${S.analysis && S.analysis.type === 'turn' && r.type === 'discard' ? ` (エンジン推奨は打${MJ.NAMES[S.analysis.bestK]})` : ''}` });
+    if (act && S.convo) S.convo.push({ role: 'user', content: `[あなたの選択] ${act}${S.analysis && S.analysis.type === 'turn' && r.type === 'discard' ? ` (エンジン推奨は打${MJ.NAMES[S.analysis.engK]})` : ''}` });
     $('#ask').disabled = true;
     pd.resolve(r); render();
   }
@@ -432,7 +432,7 @@
       const wv = MJ.waitValues(G, seat, h13, false), wr = canR ? MJ.waitValues(G, seat, h13, true) : null;
       tenpai.push({ k: a.k, canR, waits: wv, waitsR: wr });
     }
-    return { type: 'turn', an, threats, bestK, cpu, sh: an[0].sh, tenpai, tsumo: o.tsumo };
+    return { type: 'turn', an, threats, bestK, engK: bestK, cpu, sh: an[0].sh, tenpai, tsumo: o.tsumo };
   }
   function analyzeCall(seat, o) {
     const G = S.G, e = MJ.callEval(G, seat, o);
@@ -474,7 +474,7 @@
   }
   function engineHTMLBase(A) {
     if (A.type === 'turn') {
-      const rows = A.an.slice(0, 6).map(a => `<tr class="${a.k === A.bestK ? 'best' : ''}"><td>${kindHTML(a.k, 'sm')}</td><td>${shTxt(a.sh)}</td><td class="num">${a.uk}枚</td><td class="uk">${a.ukKinds.slice(0, 8).map(k => MJ.NAMES[k]).join(' ')}${a.ukKinds.length > 8 ? ' …' : ''}</td>${A.threats.length ? `<td><span class="dg d${a.d === 0 ? 0 : a.d <= 2 ? 1 : a.d <= 4 ? 2 : a.d <= 7 ? 3 : 4}">${MJ.dangerLabel(a.d)}</span></td>` : ''}</tr>`).join('');
+      const rows = A.an.slice(0, 6).map(a => `<tr class="${a.k === A.engK ? 'best' : ''}"><td>${kindHTML(a.k, 'sm')}</td><td>${shTxt(a.sh)}</td><td class="num">${a.uk}枚</td><td class="uk">${a.ukKinds.slice(0, 8).map(k => MJ.NAMES[k]).join(' ')}${a.ukKinds.length > 8 ? ' …' : ''}</td>${A.threats.length ? `<td><span class="dg d${a.d === 0 ? 0 : a.d <= 2 ? 1 : a.d <= 4 ? 2 : a.d <= 7 ? 3 : 4}">${MJ.dangerLabel(a.d)}</span></td>` : ''}</tr>`).join('');
       let ten = '';
       if (A.tenpai.length) {
         ten = '<div class="tenpai">' + A.tenpai.slice(0, 3).map(t => `<div>打${MJ.NAMES[t.k]} → 待ち ${t.waits.map(w => `${MJ.NAMES[w.k]}(${w.rem})`).join(' ')}<div class="wy"><span class="lbl">ダマ</span> ${wyHTML(t.waits)}</div>${t.canR ? `<div class="wy"><span class="lbl r">立直</span> ${wyHTML(t.waitsR)} <span class="muted">(裏なし)</span></div>` : ''}</div>`).join('') + '</div>';
@@ -506,7 +506,7 @@
     }
     if (A.type === 'turn') {
       if (A.tsumo) return 'おすすめ: ツモ！';
-      const b = A.an.find(a => a.k === A.bestK) || A.an[0];
+      const b = A.an.find(a => a.k === A.engK) || A.an[0];
       const t = A.tenpai.find(t => t.k === b.k);
       let s = `おすすめ: 打${MJ.NAMES[b.k]}${t && t.canR ? 'で立直' : ''}\n・${shTxt(b.sh)}、受入れ ${b.uk}枚`;
       if (A.threats.length) s += `\n・立直者あり。打${MJ.NAMES[b.k]}は${MJ.dangerLabel(b.d)}`;
@@ -520,7 +520,7 @@
       const L = [`現在の向聴: ${shTxt(A.sh)}`, '打牌候補 (打牌後の向聴 / 受入枚数 / 有効牌' + (A.threats.length ? ' / 立直者への安全度' : '') + '):'];
       A.an.slice(0, 6).forEach(a => L.push(` 打${MJ.NAMES[a.k]}: ${shTxt(a.sh)} / ${a.uk}枚 / ${kindsText(a.ukKinds.slice(0, 10))}${a.d != null ? ' / ' + MJ.dangerLabel(a.d) : ''}`));
       A.tenpai.slice(0, 3).forEach(t => L.push(` 打${MJ.NAMES[t.k]}で聴牌: 待ち ${t.waits.map(w => MJ.NAMES[w.k] + '(残' + w.rem + ')').join(' ')} / ダマ: 役 ${waitYaku(t.waits)} ロン ${rangeTxt(t.waits, 'ron')}点${t.canR ? ` / 立直: 役 ${waitYaku(t.waitsR)} ロン ${rangeTxt(t.waitsR, 'ron')}点(裏ドラ抜き)` : ' / 立直不可'}`));
-      L.push(`エンジンの推奨打牌: 打${MJ.NAMES[A.bestK]}`);
+      L.push(`エンジンの推奨打牌: 打${MJ.NAMES[A.engK]}`);
       return L.join('\n');
     }
     const e = A.e, o = A.o, L = [`鳴き前: ${shTxt(e.cur)}`];
@@ -659,13 +659,16 @@
     const useMiai = S.miai && S.assistMiai;
     $('#engine').innerHTML = `<div class="eng-rec">${esc(localComment(S.analysis))}</div>` + engineHTML(S.analysis);
     if (useMiai) {
-      // Miai の推奨は裏で計算が終わりしだい差し替える
+      // Miai の推奨は裏で計算が終わりしだい差し替える。それまで手牌の印は出さない
+      // (簡易エンジンの印が先に出て、あとから Miai の牌に移るのを防ぐ)
       const A = S.analysis;
+      if (A.type === 'turn') A.bestK = -1;
       $('#engine').insertAdjacentHTML('afterbegin', '<p class="muted miai-wait">Miai が考え中…</p>');
       S.miai.ready(S.me).then(() => {
         if (S.analysis !== A || S.pending !== pd) return;
         A.miai = miaiView(S.miai.advice(S.me));
-        if (A.miai && A.type === 'turn' && A.miai.best.d) A.bestK = A.miai.best.d.kind;
+        // 印は Miai の 1 位の牌。1 位が打牌でない(ツモ・カンなど)ときは印なし。Miai が使えなければ簡易エンジンの牌
+        if (A.type === 'turn') A.bestK = A.miai ? (A.miai.best.d ? A.miai.best.d.kind : -1) : A.engK;
         $('#engine').innerHTML = `<div class="eng-rec">${esc(localComment(A))}</div>` + engineHTML(A);
         render();
         sayAdvice(A);
