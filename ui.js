@@ -950,7 +950,15 @@
   }
 
   // ---------- エージェント ----------
+  // 対局を途中でやめたら、その対局の進行をここで止める
+  const QUIT = new Error('quit');
   async function agent(seat, req) {
+    const G = S.G; if (G.quit) throw QUIT;
+    const r = await agentInner(seat, req);
+    if (G.quit) throw QUIT;
+    return r;
+  }
+  async function agentInner(seat, req) {
     const p = S.G.players[seat];
     if (p.type === 'human') return humanDecide(seat, req);
     if (p.type === 'claude' && S.sampleOK && req.type === 'turn') { await sleep(CPU_WAIT[S.speedLv] ?? 550); return claudeTurn(seat, req); }
@@ -1034,6 +1042,11 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
 
   // ---------- イベント ----------
   async function emit(type, d) {
+    const G = S.G; if (G.quit) throw QUIT;
+    await emitInner(type, d);
+    if (G.quit) throw QUIT;
+  }
+  async function emitInner(type, d) {
     const G = S.G;
     if (S.miai) await S.miai.onEvent(G, type, d);
     if (S.pxr) await S.pxr.onEvent(G, type, d);
@@ -1258,7 +1271,20 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     fitTable();
     S.log = []; S.convo = []; S.handsSeen = 0; $('#chat-log').innerHTML = '';
     if (S.startNote) { const n = document.createElement('div'); n.className = 'msg sys'; n.textContent = S.startNote; $('#chat-log').appendChild(n); S.startNote = ''; }
-    try { await S.G.run(); } catch (e) { console.error(e); addLog('エラーが起きました: ' + e.message, 'warn'); }
+    $('#quit-btn').hidden = false;
+    const G = S.G;
+    try { await G.run(); } catch (e) { if (e === QUIT) return; console.error(e); addLog('エラーが起きました: ' + e.message, 'warn'); }
+    if (S.G === G) $('#quit-btn').hidden = true;
+  }
+  // 「対局設定に戻る」: 今の対局をやめて設定画面を出す
+  function quitGame() {
+    const G = S.G; if (!G || G.over || G.quit) { $('#setup').hidden = false; return; }
+    if (!confirm('今の対局をやめて、対局設定に戻りますか？')) return;
+    G.quit = true; stopCoach();
+    const pd = S.pending; if (pd) { S.pending = null; S.riichiMode = false; S.chiPick = false; S.kanPick = false; pd.resolve({ type: 'pass' }); }
+    $('#result').hidden = true; $('#quit-btn').hidden = true;
+    $('#setup').hidden = false;
+    say('設定を選んで、またはじめよう！');
   }
 
   function initClaude() {
@@ -1324,6 +1350,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     };
     $('#players').value = String(S.players || 4); $('#players').onchange = syncPlayers; syncPlayers();
     $('#stats-btn').onclick = () => showStats(false);
+    $('#quit-btn').onclick = quitGame;
     $('#speed').onchange = e => { S.speedLv = +e.target.value; saveSettings(); };
     $('#hint').onchange = e => { S.hint = e.target.checked; saveSettings(); render(); };
     $('#freq2').value = S.freq;
