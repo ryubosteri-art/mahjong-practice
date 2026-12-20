@@ -6,8 +6,8 @@ import { RoundedBoxGeometry } from './vendor/three/RoundedBoxGeometry.js';
 const W = 1, L = 1.36, TW = 0.5, TB = 0.26, T = TW + TB; // 牌の幅・長さ・白の厚み・背の厚み
 const GAP = 0.04;
 const C = 7.4;                // 中央の箱の一辺
-const BACK = 0x2f63b8;        // 牌の背の色
-const FELT = 0x1d3f7a;        // 卓の色
+const BACK = 0xd08a3a;        // 牌の背の色
+const FELT = 0x2a6a46;        // 卓の色
 
 const HONOR = ['Ton', 'Nan', 'Shaa', 'Pei', 'Haku', 'Hatsu', 'Chun'];
 const fileOf = (k, red) => k >= 27 ? HONOR[k - 27] : ['Man', 'Pin', 'Sou'][Math.floor(k / 9)] + (k % 9 + 1) + (red ? '-Dora' : '');
@@ -72,9 +72,9 @@ function standing(id, show) {
 function centerPanel() {
   const cv = document.createElement('canvas'); cv.width = cv.height = 512;
   panelTex = new THREE.CanvasTexture(cv); panelTex.colorSpace = THREE.SRGBColorSpace; panelTex.anisotropy = 4;
-  const mats = [new THREE.MeshStandardMaterial({ color: 0x1b2433 }), new THREE.MeshStandardMaterial({ color: 0x1b2433 }),
-    new THREE.MeshStandardMaterial({ map: panelTex, roughness: 0.6 }), new THREE.MeshStandardMaterial({ color: 0x1b2433 }),
-    new THREE.MeshStandardMaterial({ color: 0x1b2433 }), new THREE.MeshStandardMaterial({ color: 0x1b2433 })];
+  const mats = [new THREE.MeshStandardMaterial({ color: 0x1e2622 }), new THREE.MeshStandardMaterial({ color: 0x1e2622 }),
+    new THREE.MeshStandardMaterial({ map: panelTex, roughness: 0.6 }), new THREE.MeshStandardMaterial({ color: 0x1e2622 }),
+    new THREE.MeshStandardMaterial({ color: 0x1e2622 }), new THREE.MeshStandardMaterial({ color: 0x1e2622 })];
   panelMesh = new THREE.Mesh(new RoundedBoxGeometry(C, 0.5, C, 3, 0.25), mats);
   panelMesh.position.y = 0.25; panelMesh.receiveShadow = true;
   return panelMesh;
@@ -82,7 +82,7 @@ function centerPanel() {
 function paintPanel(st) {
   const g = panelTex.image.getContext('2d'), S = 512;
   g.clearRect(0, 0, S, S);
-  const grd = g.createLinearGradient(0, 0, 0, S); grd.addColorStop(0, '#263247'); grd.addColorStop(1, '#161d2a');
+  const grd = g.createLinearGradient(0, 0, 0, S); grd.addColorStop(0, '#2b3530'); grd.addColorStop(1, '#171d1a');
   g.fillStyle = grd; roundRect(g, 0, 0, S, S, 28); g.fill();
   g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 3; roundRect(g, 10, 10, S - 20, S - 20, 22); g.stroke();
   g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -107,7 +107,7 @@ function init() {
   renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  scene = new THREE.Scene(); scene.background = new THREE.Color(0x10264d);
+  scene = new THREE.Scene(); scene.background = new THREE.Color(0x15382a);
   camera = new THREE.PerspectiveCamera(44, 1, 1, 200);
   scene.add(new THREE.HemisphereLight(0xe8f0ff, 0x203050, 1.25));
   const sun = new THREE.DirectionalLight(0xffffff, 1.6);
@@ -118,7 +118,7 @@ function init() {
   // 卓のフェルト (中心が少し明るい)
   const cv = document.createElement('canvas'); cv.width = cv.height = 512;
   const g = cv.getContext('2d'), grd = g.createRadialGradient(256, 256, 40, 256, 256, 360);
-  grd.addColorStop(0, '#2d5aa3'); grd.addColorStop(1, '#173566'); g.fillStyle = grd; g.fillRect(0, 0, 512, 512);
+  grd.addColorStop(0, '#3d8a5c'); grd.addColorStop(1, '#1f5338'); g.fillStyle = grd; g.fillRect(0, 0, 512, 512);
   g.strokeStyle = 'rgba(255,255,255,.07)'; g.lineWidth = 3; g.strokeRect(70, 70, 372, 372);
   const ft = new THREE.CanvasTexture(cv); ft.colorSpace = THREE.SRGBColorSpace;
   const felt = new THREE.Mesh(new THREE.PlaneGeometry(36, 36), new THREE.MeshStandardMaterial({ map: ft, roughness: 0.95 }));
