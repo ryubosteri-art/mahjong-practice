@@ -40,19 +40,24 @@
     }
     // 判断を 1 つ。lines: その席の前回の判断以降の mjai 行 (文字列の配列)、legal: [[type, tile|-1, [consumed]]]
     // 返り値: legal の中で選んだ位置
-    async decide(game, seat, lines, legal, drawn) {
+    // advise=true: 推奨手を見るだけ (人間の席)。合法手ごとのロジットも返し、立直の「次はこの牌を切る」予約は残さない
+    async decide(game, seat, lines, legal, drawn, advise = false) {
       const w = this.w, enc = new TextEncoder();
       const ev = enc.encode(lines.join('\n')), lg = enc.encode(JSON.stringify(legal));
       const pe = this.put(ev), pl = this.put(lg);
       const r = Number(w.pxr_add(game, seat, pe, ev.length, pl, lg.length, drawn == null ? -1 : drawn));
       w.pxr_free(pe, ev.length); w.pxr_free(pl, lg.length);
       if (r === -2) throw new Error('pxr add: ' + this.errText());
-      let pick = r;
+      let pick = r, logits = null;
       for (;;) {
         const c = w.pxr_collect();
         if (c === -2) throw new Error('pxr collect: ' + this.errText());
         if (c === 0) break;
         const acts = await this.batch();
+        if (advise) {
+          logits = this.lastLogits[0] ? Array.from(this.lastLogits[0]) : null;
+          for (let i = 0; i < acts.length; i++) if (acts[i] >= 37 && acts[i] < 74) acts[i] -= 37; // 立直→同じ牌の打牌として返す
+        }
         const pa = this.put(new Uint8Array(new Int32Array(acts).buffer));
         const n = w.pxr_apply(pa, acts.length);
         w.pxr_free(pa, acts.length * 4);
@@ -60,7 +65,7 @@
         for (const [, place] of JSON.parse(this.str(n))) pick = place;
       }
       if (pick < 0) throw new Error('pxr: no action');
-      return pick;
+      return advise ? { k: pick, logits } : pick;
     }
     errText() { return this.str(this.w.pxr_out_len()); }
     // バッチの配列を名前で (行数で切った view)

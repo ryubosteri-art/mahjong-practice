@@ -22,7 +22,10 @@ async function fetchAll(files, onProgress) {
   return got;
 }
 
-self.onmessage = async ({ data: m }) => {
+// 判断は 1 つずつ順番に (pxr_rs の状態を途中で混ぜないため)
+let queue = Promise.resolve();
+self.onmessage = e => { queue = queue.then(() => handle(e)); };
+async function handle({ data: m }) {
   const reply = body => self.postMessage(Object.assign({ id: m.id }, body));
   try {
     if (m.op === 'load') {
@@ -46,8 +49,12 @@ self.onmessage = async ({ data: m }) => {
       const k = await core.decide(m.game, m.seat, m.lines, m.legal, m.drawn);
       return reply({ ok: true, k, ms: performance.now() - t });
     }
+    if (m.op === 'advise') {
+      const r = await core.decide(m.game, m.seat, m.lines, m.legal, m.drawn, true);
+      return reply({ ok: true, k: r.k, logits: r.logits });
+    }
     if (m.op === 'end') { core && core.end(m.game); return reply({ ok: true }); }
   } catch (e) {
     reply({ ok: false, error: String(e && e.message || e) });
   }
-};
+}

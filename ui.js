@@ -76,7 +76,10 @@
       return this.loading;
     },
     client() {
-      return { decide: async (game, seat, lines, legal, drawn) => (await this.call({ op: 'decide', game, seat, lines, legal, drawn })).k };
+      return {
+        decide: async (game, seat, lines, legal, drawn) => (await this.call({ op: 'decide', game, seat, lines, legal, drawn })).k,
+        advise: async (game, seat, lines, legal, drawn) => { const r = await this.call({ op: 'advise', game, seat, lines, legal, drawn }); return { k: r.k, logits: r.logits }; }
+      };
     }
   };
   const MB = window.MiaiBridge;
@@ -96,7 +99,13 @@
   function miaiView(r) {
     if (!r || !r.top_k || !r.top_k.length) return null;
     const list = r.top_k.filter(c => c.prob >= 0.005).slice(0, 5).map(c => ({ label: MB.label(MJ, c), prob: c.prob, d: MB.discardOf(c), type: (c.mjai || {}).type }));
-    return list.length ? { list, best: list[0] } : null;
+    return list.length ? { list, best: list[0], src: 'Miai' } : null;
+  }
+  // pxr の推奨手を画面用にまとめる
+  function pxrView(r) {
+    if (!r || !r.list || !r.list.length) return null;
+    const list = r.list.filter(c => c.prob >= 0.005).slice(0, 5);
+    return list.length ? { list, best: list[0], src: 'pxr' } : null;
   }
 
   const S = {
@@ -563,7 +572,7 @@
     return engineHTMLBase(A);
   }
   function miaiHTML(M) {
-    return `<div class="miai"><div class="miai-h">Miai の推奨</div>${M.list.map((c, i) => `<div class="mrow${i ? '' : ' top'}"><span class="ml">${c.d ? kindHTML(c.d.kind, 'sm') : ''}${esc(c.label)}</span><span class="bar"><i style="width:${Math.max(2, Math.round(c.prob * 100))}%"></i></span><span class="num">${Math.round(c.prob * 100)}%</span></div>`).join('')}</div>`;
+    return `<div class="miai"><div class="miai-h">${esc(M.src || 'Miai')} の推奨</div>${M.list.map((c, i) => `<div class="mrow${i ? '' : ' top'}"><span class="ml">${c.d ? kindHTML(c.d.kind, 'sm') : ''}${esc(c.label)}</span><span class="bar"><i style="width:${Math.max(2, Math.round(c.prob * 100))}%"></i></span><span class="num">${Math.round(c.prob * 100)}%</span></div>`).join('')}</div>`;
   }
   function engineHTMLBase(A) {
     if (A.type === 'turn') {
@@ -646,7 +655,7 @@
   function localComment(A) {
     if (A.miai) {
       const M = A.miai, b = M.best, pct = x => Math.round(x * 100) + '%';
-      let s = `おすすめ: ${b.label}（Miai ${pct(b.prob)}）`;
+      let s = `おすすめ: ${b.label}（${M.src || 'Miai'} ${pct(b.prob)}）`;
       if (A.type === 'turn' && b.d) {
         const a = A.an.find(a => a.k === b.d.kind);
         if (a) s += `\n・${shTxt(a.sh)}、受入れ ${a.uk}枚${A.threats.length ? `、立直者に対して${MJ.dangerLabel(a.d)}` : ''}`;
@@ -812,7 +821,8 @@
     const o = pd.req.opts;
     S.analysis = pd.req.type === 'turn' ? analyzeTurn(S.me, o) : analyzeCall(S.me, o);
     S.analysis.miai = null;
-    const useMiai = S.miai && S.assistMiai;
+    const usePxr = !!(S.pxr && S.assistPxr && !S.pxr.broken);
+    const useMiai = !usePxr && S.miai && S.assistMiai;
     $('#engine').innerHTML = `<div class="eng-rec">${esc(localComment(S.analysis))}</div>` + engineHTML(S.analysis);
     if (useMiai) {
       // Miai の推奨は裏で計算が終わりしだい差し替える。それまで手牌の印は出さない
@@ -831,11 +841,25 @@
         if (!S.sampleOK) engineNote(A, o);
       });
     }
+    if (usePxr) {
+      const A = S.analysis;
+      if (A.type === 'turn') A.bestK = -1;
+      $('#engine').insertAdjacentHTML('afterbegin', '<p class="muted miai-wait">pxr が考え中…</p>');
+      S.pxr.advise(S.G, S.me, pd.req).then(r => {
+        if (S.analysis !== A || S.pending !== pd) return;
+        A.miai = pxrView(r);
+        if (A.type === 'turn') A.bestK = A.miai ? (A.miai.best.d ? A.miai.best.d.kind : -1) : A.engK;
+        $('#engine').innerHTML = `<div class="eng-rec">${esc(localComment(A))}</div>` + engineHTML(A);
+        render();
+        sayAdvice(A);
+        if (!S.sampleOK) engineNote(A, o);
+      });
+    }
     $('#ask').disabled = !S.sampleOK;
     render();
     if (shouldAutoAsk(S.analysis)) coach('advice');
-    else if (!S.sampleOK && !useMiai) engineNote(S.analysis, o);
-    if (useMiai) say('考え中…'); else sayAdvice(S.analysis);
+    else if (!S.sampleOK && !useMiai && !usePxr) engineNote(S.analysis, o);
+    if (useMiai || usePxr) say('考え中…'); else sayAdvice(S.analysis);
   }
   // Claudeなしのときは、エンジンのおすすめを相談欄に流す
   function engineNote(A, o) {
@@ -1214,7 +1238,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
   }
   function sayAdvice(A) {
     if (!S.hint) return say('じっくり考えてね');
-    if (A.miai) return say(`${A.miai.best.label}がおすすめ！（Miai ${Math.round(A.miai.best.prob * 100)}%）`);
+    if (A.miai) return say(`${A.miai.best.label}がおすすめ！（${A.miai.src || 'Miai'} ${Math.round(A.miai.best.prob * 100)}%）`);
     const first = localComment(A).split('\n')[0].replace(/^おすすめ: /, '');
     say(`${first}がおすすめ！`);
   }
@@ -1246,7 +1270,9 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
         seats.push({ name: types.filter(x => x === t).length > 1 ? base + ' ' + 'ABC'[cnt[t] - 1] : base, type: t });
       }
     }
-    S.assistMiai = $('#assist').value === 'miai';
+    // 推奨手: pxr は四人麻雀だけ (三人麻雀では Miai)
+    S.assistPxr = $('#assist').value === 'pxr' && NPL === 4;
+    S.assistMiai = $('#assist').value === 'miai' || ($('#assist').value === 'pxr' && NPL === 3);
     S.miai = null;
     const miaiSeats = seats.map((p, s) => s).filter(s => seats[s].type === 'miai' || (s === S.me && S.assistMiai));
     if (miaiSeats.length) {
@@ -1273,7 +1299,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
       } finally { btn.disabled = false; btn.textContent = label; }
     }
     S.pxr = null;
-    const pxrSeats = seats.map((p, s) => s).filter(s => seats[s].type === 'pxr');
+    const pxrSeats = seats.map((p, s) => s).filter(s => seats[s].type === 'pxr' || (s === S.me && S.assistPxr));
     if (pxrSeats.length) {
       const btn = $('#start'), label = btn.textContent;
       btn.disabled = true;
@@ -1288,7 +1314,8 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
           console.error(e);
           if (await loadFailChoice('pxr', e) === 'retry') continue;
           seats.forEach(p => { if (p.type === 'pxr') { p.type = 'cpu2'; p.name = p.name.replace('pxr', 'CPU 強め'); } });
-          alertBox('pxr を読み込めなかったので、CPU 強めで始めました。');
+          S.assistPxr = false;
+          alertBox('pxr を読み込めなかったので、' + (seats.some(p => p.name.includes('CPU 強め')) ? 'CPU 強めと' : '') + '簡易エンジンで始めました。');
           break;
         }
       }
