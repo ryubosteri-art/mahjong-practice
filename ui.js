@@ -245,7 +245,16 @@
     const dora = []; for (let i = 0; i < h.doraCount; i++) dora.push(h.doraInds[i]);
     return { round: G.roundName(), honba: G.honba, kyotaku: G.kyotaku, wall: h.wall.length, dora, seats };
   }
-  function use3d() { return !!(S.tilt && window.Table3D); }
+  function use3d() { return !!(S.tilt && window.Table3D && window.Table3D.ok); }
+  // 3D 用のファイル (three.js) は、立体表示をオンにしたときだけ読み込む
+  function load3d() {
+    if (window.Table3D || load3d.started) return;
+    load3d.started = true;
+    const sc = document.createElement('script');
+    sc.type = 'module'; sc.src = 'table3d.js' + (window.APP_VER ? '?v=' + window.APP_VER : '');
+    sc.onerror = () => { load3d.started = false; };
+    document.head.appendChild(sc);
+  }
 
   // 画面の更新。牌の要素はできるだけ作り直さず、変わった所だけ書き換える
   // (作り直すとマウスを乗せている牌の「浮く」アニメーションがやり直しになり、震えて見える)
@@ -1222,9 +1231,10 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     $('#start').onclick = start;
     $('#ask').onclick = () => coach('advice');
     $('#reveal').onchange = e => { S.reveal = e.target.checked; render(); };
-    $('#tilt').checked = !!S.tilt; document.body.classList.toggle('tilt', !!S.tilt);
-    $('#tilt').onchange = e => { S.tilt = e.target.checked; document.body.classList.toggle('tilt', S.tilt); saveSettings(); fitTable(); S.boardInner = null; render(); };
-    addEventListener('table3d-ready', () => { S.boardInner = null; render(); });
+    $('#tilt').checked = !!S.tilt; document.body.classList.toggle('tilt', !!S.tilt); if (S.tilt) load3d();
+    $('#tilt').onchange = e => { S.tilt = e.target.checked; document.body.classList.toggle('tilt', S.tilt); if (S.tilt) load3d(); saveSettings(); fitTable(); S.boardInner = null; render(); };
+    addEventListener('table3d-ready', () => { S.boardInner = null; if (S.G) render(); });
+    addEventListener('table3d-failed', () => { S.tilt = false; saveSettings(); $('#tilt').checked = false; document.body.classList.remove('tilt'); S.boardInner = null; if (S.G) render(); addLog('この端末では立体表示を使えないので、平面の卓に戻しました', 'warn'); });
     $('#speed').value = String(S.speedLv);
     $('#rule').value = S.rule || 'majsoul';
     $('#stats-btn').onclick = () => showStats(false);

@@ -103,7 +103,7 @@ function paintPanel(st) {
 }
 
 function init() {
-  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
   renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -208,8 +208,11 @@ function clear(g) {
 }
 
 export const Table3D = {
+  ok: true,
   mount(el) {
-    if (!ready) init();
+    if (!ready) {
+      try { init(); } catch (e) { console.warn('3D 表示を使えません', e); this.ok = false; dispatchEvent(new Event('table3d-failed')); return; }
+    }
     host = el;
     if (renderer.domElement.parentNode !== el) el.prepend(renderer.domElement);
     renderer.domElement.className = 'cv3d';
