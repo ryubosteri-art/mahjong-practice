@@ -5,7 +5,7 @@
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const WIND = k => MJ.NAMES[k];
   const KAN = ['一', '二', '三', '四', '五', '六', '七', '八', '九'];
-  const TYPE_LABEL = { human: 'あなた', cpu: 'CPU 標準', cpu2: 'CPU 強め', claude: 'Claude', miai: 'Miai' };
+  const TYPE_LABEL = { human: 'あなた', cpu: 'CPU 標準', cpu2: 'CPU 強め', claude: 'Claude', miai: 'Miai', pxr: 'pxr' };
 
   // ---------- Miai (Web Worker で推論) ----------
   // Miai を動かす Web Worker の集まり。席ごとに別のワーカーに割り振って並列に考えさせる
@@ -53,6 +53,29 @@
       };
     },
     async reset() { this.next = 0; await Promise.all(this.ws.map(w => this.call(w, { op: 'reset' }))); }
+  };
+  // ---------- pxr (Web Worker で推論。3 席とも 1 つのワーカーで順番に考える) ----------
+  const PxrWorker = {
+    w: null, n: 0, wait: {}, loading: null, onProgress: null,
+    call(msg) {
+      return new Promise((res, rej) => { const id = ++this.n; this.wait[id] = { res, rej }; this.w.postMessage(Object.assign({ id }, msg)); });
+    },
+    load(onProgress) {
+      this.onProgress = onProgress;
+      if (!this.loading) {
+        this.w = new Worker('pxr-worker.js' + (window.APP_VER ? '?v=' + window.APP_VER : ''));
+        this.w.onmessage = ({ data }) => {
+          if (data.progress != null) { this.onProgress && this.onProgress(data.progress); return; }
+          const p = this.wait[data.id]; if (!p) return; delete this.wait[data.id]; data.ok ? p.res(data) : p.rej(new Error(data.error));
+        };
+        this.w.onerror = e => { for (const id in this.wait) { this.wait[id].rej(new Error(e.message || 'pxr worker error')); delete this.wait[id]; } };
+        this.loading = this.call({ op: 'load' }).catch(e => { this.loading = null; this.w.terminate(); throw e; });
+      }
+      return this.loading;
+    },
+    client() {
+      return { decide: async (game, seat, lines, legal, drawn) => (await this.call({ op: 'decide', game, seat, lines, legal, drawn })).k };
+    }
   };
   const MB = window.MiaiBridge;
   const CPU_WAIT = { 1: 1600, 2: 1000, 3: 550, 4: 250, 5: 0 };
@@ -675,6 +698,7 @@
       r = await S.miai.decide(S.G, seat, req);
       if (req.type === 'turn') { MIAI_T.push(performance.now() - t0); if (MIAI_T.length > 24) MIAI_T.shift(); }
     }
+    if (p.type === 'pxr' && S.pxr) r = await S.pxr.decide(S.G, seat, req);
     if (!r) r = MJ.cpuDecide(S.G, seat, req, p.type !== 'cpu');
     if (req.type === 'turn') await sleep(Math.max(0, paceTarget(p.type) - (performance.now() - t0)));
     return r;
@@ -736,6 +760,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
   async function emit(type, d) {
     const G = S.G;
     if (S.miai) await S.miai.onEvent(G, type, d);
+    if (S.pxr) await S.pxr.onEvent(G, type, d);
     if (type === 'handStart') {
       S.reserve = null;
       S.log = []; addLog(`${G.roundName()} ${G.honba}本場 開始 ・ 親: ${G.players[G.dealer].name}`, 'head');
@@ -918,6 +943,21 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
         seats.forEach(p => { if (p.type === 'miai') { p.type = 'cpu2'; p.name = p.name.replace('Miai', 'CPU 強め'); } });
         S.assistMiai = false;
         alertBox('Miai を読み込めなかったので、CPU 強めと簡易エンジンで始めます。(' + e.message + ')');
+      } finally { btn.disabled = false; btn.textContent = label; }
+    }
+    S.pxr = null;
+    const pxrSeats = [0, 1, 2, 3].filter(s => seats[s].type === 'pxr');
+    if (pxrSeats.length) {
+      const btn = $('#start'), label = btn.textContent;
+      btn.disabled = true;
+      try {
+        btn.textContent = 'pxr を読み込み中…';
+        await PxrWorker.load(p => { btn.textContent = `pxr を読み込み中… ${Math.round(p * 100)}%`; });
+        S.pxr = new window.PxrBridge.PxrTable(MJ, PxrWorker.client(), pxrSeats, { onError: e => { console.warn(e); addLog('pxr でエラーが起きたので、この対局の残りは CPU 強めで代打ちします', 'warn'); } });
+      } catch (e) {
+        console.error(e);
+        seats.forEach(p => { if (p.type === 'pxr') { p.type = 'cpu2'; p.name = p.name.replace('pxr', 'CPU 強め'); } });
+        alertBox('pxr を読み込めなかったので、CPU 強めで始めます。(' + e.message + ')');
       } finally { btn.disabled = false; btn.textContent = label; }
     }
     $('#setup').hidden = true;

@@ -1,6 +1,6 @@
 # 更新したときに古いJSがブラウザに残らないよう、読み込むファイルに版番号を付ける
 import hashlib, re
-files = ['engine.js', 'miai-bridge.js', 'ui.js', 'miai-worker.js', 'miai.js']
+files = ['engine.js', 'miai-bridge.js', 'ui.js', 'miai-worker.js', 'miai.js', 'pxr-bridge.js', 'pxr-core.js', 'pxr-worker.js', 'pxr/manifest.json']
 v = hashlib.sha1(b''.join(open(f, 'rb').read() for f in files)).hexdigest()[:8]
 h = open('index.html', encoding='utf-8').read()
 h = re.sub(r'<script src="([a-z-]+\.js)(\?v=[0-9a-f]+)?"></script>', lambda m: f'<script src="{m.group(1)}?v={v}"></script>', h)

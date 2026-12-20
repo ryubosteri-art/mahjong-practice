@@ -313,6 +313,10 @@ table.scores tr.me td{font-weight:700}
     AI: <a href="https://riichi.miai.moe/" target="_blank" rel="noopener">Miai Mahjong by nanomena</a>
     ・モデルは <a href="MODEL-LICENSE.txt">Miai Model License 1.0</a>(© 2026 nanomena、改変なし)
     ・推論エンジン <a href="https://github.com/nanomena/mikiri" target="_blank" rel="noopener">Mikiri</a> (<a href="LICENSE-mikiri.txt">MIT</a>、© 2026 nanomena、ブラウザ向けにビルド)
+    <br>AI: <a href="https://github.com/ShintaroMinami/pxr-mahjong" target="_blank" rel="noopener">pxr-mahjong by Shintaro Minami</a>
+    ・コードは <a href="pxr/LICENSE-code.txt">MIT</a>、モデル (pxr_7M_v1.1) は <a href="https://creativecommons.org/licenses/by-nc/4.0/deed.ja" target="_blank" rel="noopener">CC BY-NC 4.0</a>(© 2026 Shintaro Minami、ブラウザ用に ONNX 形式へ変換)
+    ・<a href="https://github.com/microsoft/onnxruntime" target="_blank" rel="noopener">ONNX Runtime Web</a> (<a href="ort/LICENSE.txt">MIT</a>、© Microsoft)
+    ・特徴量計算に <a href="pxr/THIRD-PARTY.txt">yamawake (MIT)・riichienv-core (Apache-2.0) ほか</a>
   </footer>
 </div>
 
@@ -327,9 +331,9 @@ table.scores tr.me td{font-weight:700}
     </div>
     <div class="group">
       <h3>対戦相手</h3>
-      <div class="row"><label for="opp1">相手 1</label><select id="opp1"><option value="miai" selected>Miai</option><option value="cpu2">CPU 強め</option><option value="cpu">CPU 標準</option></select></div>
-      <div class="row"><label for="opp2">相手 2</label><select id="opp2"><option value="miai" selected>Miai</option><option value="cpu2">CPU 強め</option><option value="cpu">CPU 標準</option></select></div>
-      <div class="row"><label for="opp3">相手 3</label><select id="opp3"><option value="miai" selected>Miai</option><option value="cpu2">CPU 強め</option><option value="cpu">CPU 標準</option></select></div>
+      <div class="row"><label for="opp1">相手 1</label><select id="opp1"><option value="miai" selected>Miai</option><option value="pxr">pxr</option><option value="cpu2">CPU 強め</option><option value="cpu">CPU 標準</option></select></div>
+      <div class="row"><label for="opp2">相手 2</label><select id="opp2"><option value="miai" selected>Miai</option><option value="pxr">pxr</option><option value="cpu2">CPU 強め</option><option value="cpu">CPU 標準</option></select></div>
+      <div class="row"><label for="opp3">相手 3</label><select id="opp3"><option value="miai" selected>Miai</option><option value="pxr">pxr</option><option value="cpu2">CPU 強め</option><option value="cpu">CPU 標準</option></select></div>
       <div class="row" hidden><label for="oppTier">Claude</label><select id="oppTier"><option value="quick">速い</option></select></div>
       <p class="note">Miai は自己対戦の強化学習で作られた麻雀AIです(1打ごとに少し考えます)。CPU 強めは押し引き・鳴き判断を入れた牌効率型です。</p>
     </div>
@@ -345,9 +349,10 @@ table.scores tr.me td{font-weight:700}
     <button class="primary" id="start">対局開始</button>
   </div>
 </div>
-<script>window.APP_VER="142f507b"</script>
-<script src="engine.js?v=142f507b"></script>
-<script src="miai-bridge.js?v=142f507b"></script>
-<script src="ui.js?v=142f507b"></script>
+<script>window.APP_VER="a4759137"</script>
+<script src="engine.js?v=a4759137"></script>
+<script src="miai-bridge.js?v=a4759137"></script>
+<script src="pxr-bridge.js?v=a4759137"></script>
+<script src="ui.js?v=a4759137"></script>
 </body>
 </html>

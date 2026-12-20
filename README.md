@@ -34,3 +34,12 @@ Settings → Pages で `main` ブランチの `/ (root)` を選ぶと公開さ�
 ## 牌の絵柄
 
 `tiles/` の牌画像は [FluffyStuff/riichi-mahjong-tiles](https://github.com/FluffyStuff/riichi-mahjong-tiles)（CC0 / パブリックドメイン）を軽量化して使っています。
+
+## pxr (対戦相手)
+
+対戦相手に [pxr-mahjong](https://github.com/ShintaroMinami/pxr-mahjong)（Shintaro Minami さん作）も選べます。
+
+- コードは MIT、モデルの重み (pxr_7M_v1.1) は [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/deed.ja)。このサイトでは重みをブラウザ用に ONNX 形式へ変換して使っています（中身の数値は変えていません）。非営利の練習サイトとして使っています。
+- 特徴量の計算は pxr_rs（MIT）を WebAssembly にビルドしたもの。中に yamawake（MIT）と riichienv-core（Apache-2.0）などが入っています（`pxr/THIRD-PARTY.txt`）。
+- 推論は [ONNX Runtime Web](https://github.com/microsoft/onnxruntime)（MIT, © Microsoft）。
+- 変換の手順は `tools/pxr-build/` に置いています。
