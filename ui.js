@@ -789,6 +789,11 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     if (type === 'result') {
       render();
       if (d.kind === 'tsumo' || d.kind === 'ron') await callout(d.kind === 'tsumo' ? 'ツモ' : 'ロン', d.kind, d.winners.map(w => w.seat));
+      // 流局: 最後の打牌を少し見せてから「流局」を出す
+      else if (d.kind === 'draw' || d.kind === 'abort') {
+        await sleep(1000);
+        await callout(d.kind === 'draw' ? (d.nagashi && d.nagashi.length ? '流し満貫' : '流局') : '途中流局', 'draw', d.kind === 'abort' ? [] : (d.nagashi || []));
+      }
       return showResult(d);
     }
     if (type === 'gameover') return showGameOver(d);
