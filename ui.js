@@ -417,8 +417,7 @@
     if (o.pon) b.push('<button class="act" data-act="pon">ポン</button>');
     if (o.chi.length) b.push('<button class="act" data-act="chi-open">チー</button>');
     if (o.kan) b.push('<button class="act" data-act="kan-call">カン</button>');
-    b.push('<button class="act ghost" data-act="pass">スキップ</button>');
-    if (!S.G.h.P[S.me].riichi) b.push('<span class="pick-lbl">手牌を押すとスキップして、その牌を次に切ります</span>');
+    b.push('<button class="act skip" data-act="pass">スキップ</button>');
     return b.join('');
   }
 
