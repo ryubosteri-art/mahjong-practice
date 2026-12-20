@@ -95,12 +95,14 @@
 
   const S = {
     G: null, me: 0, pending: null, reveal: false, hint: true, tilt: true,
+    // 雀魂風の切り替え: 理牌・鳴きの確認・自動和了・自動ツモ切り・自動北抜き
+    auto: { sort: true, call: true, win: false, tsumogiri: false, kita: false }, handOrder: null,
     freq: 'every', tier: 'quick', oppTier: 'quick',
     sample: null, sampleOK: false, adviceCtl: null, adviceKey: '',
     resultWait: null, convo: [], speedLv: 3, log: [], analysis: null, riichiMode: false, chiPick: false, kanPick: false
   };
-  try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint, speedLv: sv.speedLv || S.speedLv, tilt: sv.tilt !== false, players: sv.players === 3 ? 3 : 4, rule: sv.rule === 'tenhou' ? 'tenhou' : 'majsoul' }); } catch (e) { }
-  const saveSettings = () => { try { localStorage.setItem('mj-settings', JSON.stringify({ freq: S.freq, tier: S.tier, hint: S.hint, speedLv: S.speedLv, tilt: S.tilt, players: S.players, rule: S.rule })); } catch (e) { } };
+  try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint, speedLv: sv.speedLv || S.speedLv, tilt: sv.tilt !== false, players: sv.players === 3 ? 3 : 4, auto: Object.assign({}, S.auto, sv.auto || {}, { tsumogiri: false }), rule: sv.rule === 'tenhou' ? 'tenhou' : 'majsoul' }); } catch (e) { }
+  const saveSettings = () => { try { localStorage.setItem('mj-settings', JSON.stringify({ freq: S.freq, tier: S.tier, hint: S.hint, speedLv: S.speedLv, tilt: S.tilt, players: S.players, auto: S.auto, rule: S.rule })); } catch (e) { } };
 
   // ---------- 牌 ----------
   // 筒子・索子は SVG で絵柄を描く (viewBox 30x40)
@@ -313,12 +315,26 @@
         if (v == null) e.removeAttribute(a); else if (e.getAttribute(a) !== v) e.setAttribute(a, v);
       }
     });
-    for (const sel of ['.melds.mine', '#actions']) {
+    for (const sel of ['.melds.mine', '#actions', '.autobar']) {
       const o = hand.querySelector(sel), n = nh.querySelector(sel);
       if (o && n && o.innerHTML !== n.innerHTML) o.innerHTML = n.innerHTML;
     }
   }
 
+  // 理牌 OFF のときは、配牌の並び (理牌済み) を保ったまま、新しく入った牌を右に足していく
+  function handOrder(P) {
+    if (S.auto.sort) { S.handOrder = null; return P.hand; }
+    const has = new Set(P.hand);
+    const ord = (S.handOrder || P.hand.filter(id => id !== P.drawn)).filter(id => has.has(id));
+    for (const id of P.hand) if (id !== P.drawn && !ord.includes(id)) ord.push(id);
+    S.handOrder = ord;
+    return ord;
+  }
+  function autobarHTML() {
+    const A = S.auto, three = S.G && S.G.n === 3;
+    const btn = (k, label, title) => `<button class="ab${A[k] ? ' on' : ''}" data-auto="${k}" title="${title}: ${A[k] ? 'ON' : 'OFF'}" aria-pressed="${A[k]}">${label}</button>`;
+    return btn('sort', '理', '理牌(自動で並べ替え)') + btn('call', '鳴', '鳴きの確認(OFFならポン・チー・カンを聞かずにスキップ)') + btn('win', '和', '自動和了') + btn('tsumogiri', '切', '自動ツモ切り') + (three ? btn('kita', '北', '自動北抜き') : '');
+  }
   function handAreaHTML() {
     const G = S.G, P = G.h.P[S.me], pd = S.pending;
     const turnReq = pd && pd.req.type === 'turn' ? pd.req : null;
@@ -332,7 +348,7 @@
     const hintK = S.hint && S.analysis && S.analysis.type === 'turn' ? S.analysis.bestK : -1;
     let hintUsed = false;
     const drawn = P.drawn;
-    const body = P.hand.filter(id => id !== drawn);
+    const body = handOrder(P).filter(id => id !== drawn);
     const mk = id => {
       const can = allowed.has(id);
       let cls = can ? 'can' : (turnReq ? 'no' : '');
@@ -350,7 +366,7 @@
     return `<div class="hand-area">
       <div class="hand-row"><div class="hand">${bodyHTML}${drawnHTML ? `<span class="drawn">${drawnHTML}</span>` : ''}</div>
       <div class="melds mine">${P.melds.map(m => meldHTML(m, S.me)).join('')}${kitaHTML(P)}</div></div>
-      <div class="actions" id="actions">${actionsHTML()}</div>
+      <div class="act-row"><div class="actions" id="actions">${actionsHTML()}</div><div class="autobar">${autobarHTML()}</div></div>
     </div>`;
   }
 
@@ -393,13 +409,32 @@
 
   // クリック・キー操作は卓全体でまとめて受ける(要素を書き換えても効くように)
   function bindHand() { }
+  function toggleAuto(k) {
+    S.auto[k] = !S.auto[k];
+    if (k !== 'tsumogiri') saveSettings();
+    if (k === 'sort') S.handOrder = null;
+    render();
+    // 今まさに自分の判断待ちなら、切り替えた内容をすぐ反映する
+    const pd = S.pending; if (!pd) return;
+    const o = pd.req.opts, A = S.auto;
+    if (pd.req.type === 'turn') {
+      if (k === 'win' && A.win && o.tsumo) return resolve({ type: 'tsumo' });
+      if (k === 'kita' && A.kita && o.kita) return resolve({ type: 'kita' });
+      if (k === 'tsumogiri' && A.tsumogiri && !o.tsumo && o.drawn != null && o.discards.includes(o.drawn)) return resolve({ type: 'discard', tile: o.drawn });
+    } else if (pd.req.type === 'call') {
+      if (k === 'win' && A.win && o.ron) return resolve({ type: 'ron' });
+      if (k === 'call' && !A.call && !o.ron) return resolve({ type: 'pass' });
+    }
+  }
   function bindTable() {
     const tbl = $('#table');
     tbl.addEventListener('click', e => {
       const t = e.target.closest('.hand .t.can');
       if (t) return onTile(+t.dataset.id);
       const b = e.target.closest('#actions [data-act]');
-      if (b) onAct(b.dataset.act, b.dataset);
+      if (b) return onAct(b.dataset.act, b.dataset);
+      const ab = e.target.closest('.autobar [data-auto]');
+      if (ab) return toggleAuto(ab.dataset.auto);
     });
     tbl.addEventListener('keydown', e => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -927,7 +962,20 @@
     return r;
   }
   async function humanDecide(seat, req) {
-    const G = S.G, P = G.h.P[seat], o = req.opts;
+    const G = S.G, P = G.h.P[seat], o = req.opts, A = S.auto;
+    // 自動和了
+    if (A.win && ((req.type === 'turn' && o.tsumo) || (req.type === 'call' && o.ron))) { await sleep(300); return { type: req.type === 'turn' ? 'tsumo' : 'ron' }; }
+    if (req.type === 'turn') {
+      // 自動北抜き (三麻)
+      if (A.kita && o.kita) { await sleep(300); return { type: 'kita' }; }
+      // 自動ツモ切り (和了できるときは聞く)
+      if (A.tsumogiri && !o.tsumo && o.drawn != null && o.discards.includes(o.drawn)) { await sleep(350); return { type: 'discard', tile: o.drawn }; }
+    }
+    if (req.type === 'call' && !A.call) {
+      // 鳴きの確認 OFF: ロン以外は聞かずにスキップ
+      if (!o.ron) return { type: 'pass' };
+      req = { type: 'call', opts: Object.assign({}, o, { pon: false, kan: false, chi: [] }) };
+    }
     // 立直後: 和了・カンがなければ自動ツモ切り
     if (req.type === 'turn' && P.riichi && !o.tsumo && !o.ankan.length && !o.kita) { await sleep(450); return { type: 'discard', tile: o.drawn }; }
     if (S.reserve != null) {
@@ -986,7 +1034,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     if (S.pxr) await S.pxr.onEvent(G, type, d);
     Stats.onEvent(G, type, d);
     if (type === 'handStart') {
-      S.reserve = null;
+      S.reserve = null; S.handOrder = null;
       S.log = []; addLog(`${G.roundName()} ${G.honba}本場 開始 ・ 親: ${G.players[G.dealer].name}`, 'head');
       S.analysis = null; $('#engine').innerHTML = engineHTML(null);
       const rk = G.ranking().indexOf(S.me) + 1;

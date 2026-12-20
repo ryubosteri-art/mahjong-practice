@@ -304,6 +304,15 @@ body.tilt #table{background:#15382a;background-image:none}
   background-size:300% 100%;background-repeat:no-repeat;animation:dora-shine 2.6s ease-in-out infinite;mix-blend-mode:screen}
 @keyframes dora-shine{0%{background-position:120% 0}55%,100%{background-position:-20% 0}}
 
+/* 雀魂風の切り替えボタン (理・鳴・和・切・北) */
+.act-row{display:flex;align-items:center;gap:8px;min-height:40px}
+.act-row .actions{flex:1;min-width:0}
+.autobar{display:flex;gap:5px;flex:none}
+.ab{width:34px;height:34px;border-radius:50%;border:1.5px solid var(--felt-line);background:rgba(0,0,0,.18);color:var(--felt-ink);opacity:.75;
+  font-family:var(--f-tile);font-weight:800;font-size:16px;line-height:1;cursor:pointer;padding:0}
+.ab.on{background:#f2c14e;border-color:#f2c14e;color:#3a2a06;opacity:1;box-shadow:0 0 8px rgba(242,193,78,.55)}
+@media (max-width:620px){.ab{width:30px;height:30px;font-size:14px}.autobar{gap:3px}}
+
 @media (prefers-reduced-motion:reduce){.mascot .pai,.mascot .bubble.pop{animation:none}.t.can{transition:none}.callout,.callout .cw,.callout .cn,.badge{animation:none}.t.fi.dora::after{animation:none;background-position:50% 0;opacity:.5}}
 </style>
 
@@ -397,10 +406,10 @@ body.tilt #table{background:#15382a;background-image:none}
     <button class="primary" id="start">対局開始</button>
   </div>
 </div>
-<script>window.APP_VER="5a85a501"</script>
-<script src="engine.js?v=5a85a501"></script>
-<script src="miai-bridge.js?v=5a85a501"></script>
-<script src="pxr-bridge.js?v=5a85a501"></script>
-<script src="ui.js?v=5a85a501"></script>
+<script>window.APP_VER="413e1a35"</script>
+<script src="engine.js?v=413e1a35"></script>
+<script src="miai-bridge.js?v=413e1a35"></script>
+<script src="pxr-bridge.js?v=413e1a35"></script>
+<script src="ui.js?v=413e1a35"></script>
 </body>
 </html>
