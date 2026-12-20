@@ -322,14 +322,11 @@
   function handAreaHTML() {
     const G = S.G, P = G.h.P[S.me], pd = S.pending;
     const turnReq = pd && pd.req.type === 'turn' ? pd.req : null;
-    const callReq = pd && pd.req.type === 'call' && !S.chiPick;
     const allowed = new Set();
     if (turnReq) {
       const src = S.riichiMode ? turnReq.opts.riichi : turnReq.opts.discards;
       src.forEach(id => allowed.add(id));
     }
-    // 鳴きの確認中: 手牌を押すとスキップして、その牌を次の手番で切る予約になる
-    if (callReq && !P.riichi) P.hand.forEach(id => allowed.add(id));
     // 予約中: 予約した牌をもう一度押すと取り消し
     if (!pd && S.reserve != null && P.hand.includes(S.reserve)) allowed.add(S.reserve);
     const hintK = S.hint && S.analysis && S.analysis.type === 'turn' ? S.analysis.bestK : -1;
@@ -423,7 +420,7 @@
   function onTile(id) {
     const pd = S.pending;
     if (!pd) { if (S.reserve === id) { S.reserve = null; render(); } return; }
-    if (pd.req.type === 'call') { S.reserve = id; return resolve({ type: 'pass' }); }
+    if (pd.req.type === 'call') return; // 鳴くかどうかはボタンで決める
     if (pd.req.type !== 'turn') return;
     if (S.riichiMode) return resolve({ type: 'discard', tile: id, riichi: true });
     resolve({ type: 'discard', tile: id });
