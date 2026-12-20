@@ -390,7 +390,7 @@ const MJ = (function () {
           const k0 = h.P[0].river[0].id >> 2;
           if (k0 >= 27 && k0 <= 30 && h.P.every(q => (q.river[0].id >> 2) === k0)) return await this.abortive('四風連打');
         }
-        if (h.kanCount === 4 && new Set(h.kanSeats).size > 1 && !res.call) return await this.abortive('四開槓');
+        if (h.kanCount === 4 && new Set(h.kanSeats).size > 1 && !res.call) return await this.abortive('四槓流れ');
         if (res.call) {
           const cl = res.call, Q = h.P[cl.seat];
           P.river[P.river.length - 1].called = true;

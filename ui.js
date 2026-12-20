@@ -792,7 +792,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
       // 流局: 最後の打牌を少し見せてから「流局」を出す
       else if (d.kind === 'draw' || d.kind === 'abort') {
         await sleep(1000);
-        await callout(d.kind === 'draw' ? (d.nagashi && d.nagashi.length ? '流し満貫' : '流局') : '途中流局', 'draw', d.kind === 'abort' ? [] : (d.nagashi || []));
+        await callout(d.kind === 'draw' ? (d.nagashi && d.nagashi.length ? '流し満貫' : '流局') : d.reason, 'draw', d.kind === 'abort' ? [] : (d.nagashi || []));
       }
       return showResult(d);
     }
@@ -843,7 +843,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
         else if (d.kind === 'ron' && d.from === me) say('どんまい…次は押し引きを見直そう');
         else say(`${G0.players[d.winners[0].seat].name}の和了。次いこう！`);
       } else if (d.kind === 'draw') say(d.nagashi && d.nagashi.includes(me) ? '流し満貫！やったね' : d.tenpai.includes(me) ? '流局。聴牌でよかった！' : '流局だね');
-      else say('途中流局だって');
+      else say(`${d.reason}で流局だって`);
     }
     const G = S.G, ov = $('#result');
     let head = '', body = '';
