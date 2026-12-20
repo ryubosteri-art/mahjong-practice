@@ -36,6 +36,43 @@ function loadFace(name) {
   faceTex.set(name, tex);
   return tex;
 }
+// ---- ドラのキラキラ ----
+let doraSet = new Set(), sparkles = [], anim = 0, rimMat = null;
+const doraMat = new Map();
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let starTex = null;
+function star() {
+  if (!starTex) {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d');
+    const grd = g.createRadialGradient(32, 32, 0, 32, 32, 30); grd.addColorStop(0, 'rgba(255,255,240,1)'); grd.addColorStop(0.25, 'rgba(255,230,150,.9)'); grd.addColorStop(1, 'rgba(255,200,60,0)');
+    g.fillStyle = grd; g.beginPath();
+    for (let i = 0; i < 8; i++) { const r = i % 2 ? 6 : 31, a = i * Math.PI / 4; g.lineTo(32 + r * Math.cos(a), 32 + r * Math.sin(a)); }
+    g.closePath(); g.fill();
+    starTex = new THREE.CanvasTexture(cv); starTex.colorSpace = THREE.SRGBColorSpace;
+  }
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  return s;
+}
+function doraFace(id) {
+  const k = id >> 2, name = fileOf(k, isRed(id));
+  if (!doraMat.has(name)) doraMat.set(name, new THREE.MeshStandardMaterial({ map: loadFace(name), roughness: 0.3, emissive: new THREE.Color(0xffc640), emissiveIntensity: 0.3 }));
+  return doraMat.get(name);
+}
+function tick() {
+  anim = 0;
+  if (!host || (!sparkles.length && !doraMat.size)) return;
+  const t = performance.now() / 1000;
+  const glow = 0.18 + 0.27 * (0.5 + 0.5 * Math.sin(t * 2.2));
+  doraMat.forEach(m => { m.emissiveIntensity = glow; });
+  for (const s of sparkles) {
+    const v = Math.max(0, Math.sin(t * s.userData.sp + s.userData.ph)); const e = v * v * v;
+    s.material.opacity = e; s.scale.setScalar(0.3 + 0.8 * e);
+  }
+  draw();
+  if (sparkles.length) anim = setTimeout(() => requestAnimationFrame(tick), 33);
+}
+function startAnim() { if (!anim && !reduceMotion) anim = requestAnimationFrame(tick); }
+
 function faceMaterial(id) {
   const k = id >> 2, name = fileOf(k, isRed(id));
   if (!faceMat.has(name)) faceMat.set(name, new THREE.MeshStandardMaterial({ map: loadFace(name), roughness: 0.45 }));
@@ -46,7 +83,8 @@ function faceMaterial(id) {
 function tile(id, opt = {}) {
   const g = new THREE.Group();
   const face = id >= 0 && !opt.down;
-  const mats = [matIvory, matIvory, face ? faceMaterial(id) : matIvory, matIvory, matIvory, matIvory];
+  const isDora = face && !opt.noDora && (isRed(id) || doraSet.has(id >> 2));
+  const mats = [matIvory, matIvory, face ? (isDora ? doraFace(id) : faceMaterial(id)) : matIvory, matIvory, matIvory, matIvory];
   const body = new THREE.Mesh(geoBody, opt.gone ? mats.map(m => m === matIvory ? matGone : m) : mats);
   const back = new THREE.Mesh(geoBack, matBack);
   if (face) { body.position.y = TB + TW / 2; back.position.y = TB / 2; }
@@ -55,6 +93,17 @@ function tile(id, opt = {}) {
   g.add(body, back);
   if (opt.gone) g.children.forEach(m => { m.material = Array.isArray(m.material) ? m.material.map(x => x.clone()) : m.material.clone(); (Array.isArray(m.material) ? m.material : [m.material]).forEach(x => { x.transparent = true; x.opacity = 0.45; }); });
   if (opt.dim) body.material = body.material.map(m => { const c = m.clone(); c.color = new THREE.Color(0xe4dfd2); return c; });
+  if (isDora && !opt.gone) {
+    // 金色のふち
+    const rim = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.16, L + 0.16), rimMat || (rimMat = new THREE.MeshBasicMaterial({ color: 0xf2c033 })));
+    rim.rotation.x = -Math.PI / 2; rim.position.y = 0.012; g.add(rim);
+    // 表面の上に小さな星を 2 つ (ずらしたタイミングで瞬く)
+    for (let i = 0; i < 2; i++) {
+      const s = star(); s.position.set((Math.random() - 0.5) * W * 0.8, T + 0.15, (Math.random() - 0.5) * L * 0.8);
+      s.userData = { ph: Math.random() * 6.28, sp: 2 + Math.random() * 1.5 }; s.material.opacity = 0; s.scale.setScalar(0.01);
+      g.add(s); sparkles.push(s);
+    }
+  }
   if (opt.mark) {
     const ring = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.24, L + 0.24), new THREE.MeshBasicMaterial({ color: 0xf2c14e }));
     ring.rotation.x = -Math.PI / 2; ring.position.y = 0.01; g.add(ring);
@@ -86,9 +135,10 @@ function paintPanel(st) {
   g.fillStyle = grd; roundRect(g, 0, 0, S, S, 28); g.fill();
   g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 3; roundRect(g, 10, 10, S - 20, S - 20, 22); g.stroke();
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillStyle = '#eef3ff'; g.font = '800 64px "Noto Serif JP", serif'; g.fillText(st.round, S / 2, S / 2 - 70);
-  g.fillStyle = '#a9b7d0'; g.font = '600 26px sans-serif'; g.fillText(`${st.honba}本場 ・ 供託${st.kyotaku}`, S / 2, S / 2 - 18);
-  g.fillStyle = '#d7e2f5'; g.font = '700 30px sans-serif'; g.fillText(`残り ${st.wall}`, S / 2, S / 2 + 112);
+  g.fillStyle = '#eef3ff'; g.font = '800 64px "Noto Serif JP", serif'; g.fillText(st.round, S / 2, S / 2 - 100);
+  g.fillStyle = '#a9b7d0'; g.font = '600 26px sans-serif'; g.fillText(`${st.honba}本場 ・ 供託${st.kyotaku}`, S / 2, S / 2 - 52);
+  g.fillStyle = 'rgba(0,0,0,.28)'; roundRect(g, S / 2 - 150, S / 2 - 34, 300, 128, 14); g.fill();
+  g.fillStyle = '#d7e2f5'; g.font = '700 30px sans-serif'; g.fillText(`残り ${st.wall}`, S / 2, S / 2 + 128);
   // 各家の風と点数 (それぞれの家の方を向けて書く)
   st.seats.forEach(s => {
     g.save(); g.translate(S / 2, S / 2); g.rotate(-s.r * Math.PI / 2);
@@ -105,7 +155,7 @@ function paintPanel(st) {
 function init() {
   renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
   renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   scene = new THREE.Scene(); scene.background = new THREE.Color(0x15382a);
   camera = new THREE.PerspectiveCamera(44, 1, 1, 200);
@@ -194,7 +244,7 @@ function draw() { if (ready && host) renderer.render(scene, camera); }
 function fit() {
   if (!host) return;
   const w = host.clientWidth, h = host.clientHeight || w;
-  renderer.setSize(w, h, false);
+  renderer.setSize(w, h, false); renderer.shadowMap.needsUpdate = true;
   camera.aspect = w / h;
   camera.position.set(0, 27, 15.5); camera.lookAt(0, 0, -0.9);
   camera.updateProjectionMatrix();
@@ -224,11 +274,15 @@ export const Table3D = {
   update(st) {
     if (!ready || !host) { pending = st; return; }
     clear(root);
+    doraSet = new Set(st.doraKinds || []); sparkles = [];
     st.seats.forEach(s => root.add(seatGroup(s, st)));
-    // ドラ表示牌 (中央の箱の上)
-    st.dora.forEach((id, i) => { const t = tile(id); t.scale.setScalar(0.62); t.position.set(-1.6 + i * 0.68, 0.5, 0.95); root.add(t); });
+    // ドラ表示牌 (中央の箱の上、大きめに)
+    const n = st.dora.length, sc = 0.85, step = W * sc + 0.08;
+    st.dora.forEach((id, i) => { const t = tile(id, { noDora: true }); t.scale.setScalar(sc); t.position.set((i - (n - 1) / 2) * step, 0.5, 0.55); root.add(t); });
     paintPanel(st);
+    renderer.shadowMap.needsUpdate = true;
     draw();
+    if (sparkles.length) startAnim();
   },
   fit
 };

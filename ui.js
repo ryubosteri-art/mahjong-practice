@@ -166,7 +166,8 @@
     if (id == null || id < 0) return `<span class="t back ${cls}" ${attrs}></span>`;
     const k = id >> 2, red = MJ.isRed(id);
     const suit = k < 27 ? ' s-' + 'mps'[Math.floor(k / 9)] : ' hon h' + k;
-    return `<span class="t fi${suit}${red ? ' red' : ''} ${cls}" ${attrs} title="${MJ.tileName(id)}"><img class="fimg" src="tiles/${tileFile(k, red)}.svg" alt="${MJ.tileName(id)}" draggable="false"></span>`;
+    const dora = S.doraNow && (red || S.doraNow.has(k)) && !/\bmini\b|\bsm\b/.test(cls) ? ' dora' : '';
+    return `<span class="t fi${suit}${red ? ' red' : ''}${dora} ${cls}" ${attrs} title="${MJ.tileName(id)}"><img class="fimg" src="tiles/${tileFile(k, red)}.svg" alt="${MJ.tileName(id)}" draggable="false"></span>`;
   }
   window.__tileHTML = tileHTML;
   const kindHTML = (k, cls = '') => tileHTML(k * 4 + 3, cls);
@@ -243,7 +244,7 @@
       seats.push({ r, wind: WIND(G.seatWind(s)), name: p.name, score: p.score, turn: h.turn === s, riichi: !!P.riichi, river, hand, drawn, melds: r === 0 ? [] : melds, show: !!S.reveal });
     }
     const dora = []; for (let i = 0; i < h.doraCount; i++) dora.push(h.doraInds[i]);
-    return { round: G.roundName(), honba: G.honba, kyotaku: G.kyotaku, wall: h.wall.length, dora, seats };
+    return { round: G.roundName(), honba: G.honba, kyotaku: G.kyotaku, wall: h.wall.length, dora, doraKinds: doraKinds(), seats };
   }
   function use3d() { return !!(S.tilt && window.Table3D && window.Table3D.ok); }
   // 3D 用のファイル (three.js) は、立体表示をオンにしたときだけ読み込む
@@ -258,8 +259,18 @@
 
   // 画面の更新。牌の要素はできるだけ作り直さず、変わった所だけ書き換える
   // (作り直すとマウスを乗せている牌の「浮く」アニメーションがやり直しになり、震えて見える)
+  // 今のドラ (表示牌の次の牌) の種類
+  function doraKinds() {
+    const h = S.G && S.G.h; if (!h) return [];
+    const out = []; for (let i = 0; i < h.doraCount; i++) out.push(MJ.nextDora(h.doraInds[i] >> 2));
+    return out;
+  }
   function render() {
     const G = S.G; if (!G || !G.h) return;
+    S.doraNow = new Set(doraKinds());
+    try { renderInner(G); } finally { S.doraNow = null; }
+  }
+  function renderInner(G) {
     const order = [1, 2, 3, 0].map(i => (S.me + i) % 4);
     const d3 = use3d();
     const boardInner = d3 ? '' : centerHTML() + order.map(layerHTML).join('');

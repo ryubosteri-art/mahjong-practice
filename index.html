@@ -297,7 +297,14 @@ body.tilt #table{background:#15382a;background-image:none}
 .board.b3d > .layer,.board.b3d > .cbox{display:none}
 .board.b3d .cv3d{position:absolute;inset:0;width:100%;height:100%;display:block;border-radius:10px}
 
-@media (prefers-reduced-motion:reduce){.mascot .pai,.mascot .bubble.pop{animation:none}.t.can{transition:none}.callout,.callout .cw,.callout .cn,.badge{animation:none}}
+/* ドラ: 金色のふち + 光が流れるキラキラ */
+.t.fi.dora{outline:max(2px,calc(var(--w)*.06)) solid #e3a91c;outline-offset:max(-2px,calc(var(--w)*-.05));filter:drop-shadow(0 0 calc(var(--w)*.12) rgba(255,196,40,.75))}
+.t.fi.dora::after{display:block;content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(115deg,transparent 30%,rgba(255,236,160,.0) 38%,rgba(255,250,220,.95) 50%,rgba(255,236,160,0) 62%,transparent 70%);
+  background-size:300% 100%;background-repeat:no-repeat;animation:dora-shine 2.6s ease-in-out infinite;mix-blend-mode:screen}
+@keyframes dora-shine{0%{background-position:120% 0}55%,100%{background-position:-20% 0}}
+
+@media (prefers-reduced-motion:reduce){.mascot .pai,.mascot .bubble.pop{animation:none}.t.can{transition:none}.callout,.callout .cw,.callout .cn,.badge{animation:none}.t.fi.dora::after{animation:none;background-position:50% 0;opacity:.5}}
 </style>
 
 <div class="wrap">
@@ -388,10 +395,10 @@ body.tilt #table{background:#15382a;background-image:none}
     <button class="primary" id="start">対局開始</button>
   </div>
 </div>
-<script>window.APP_VER="edf4b7b8"</script>
-<script src="engine.js?v=edf4b7b8"></script>
-<script src="miai-bridge.js?v=edf4b7b8"></script>
-<script src="pxr-bridge.js?v=edf4b7b8"></script>
-<script src="ui.js?v=edf4b7b8"></script>
+<script>window.APP_VER="7d4631d8"</script>
+<script src="engine.js?v=7d4631d8"></script>
+<script src="miai-bridge.js?v=7d4631d8"></script>
+<script src="pxr-bridge.js?v=7d4631d8"></script>
+<script src="ui.js?v=7d4631d8"></script>
 </body>
 </html>
