@@ -225,24 +225,52 @@
     </div>`;
   }
 
+  // 立体表示用: 卓の状態を three.js 側に渡す形にまとめる
+  function snap3d() {
+    const G = S.G, h = G.h, seats = [];
+    for (let r = 0; r < 4; r++) {
+      const s = (S.me + r) % 4, P = h.P[s], p = G.players[s];
+      const river = P.river.map((x, i) => ({ id: x.id, riichi: !!x.riichi, called: !!x.called, tg: !!x.tsumogiri, last: !!(h.last && h.last.seat === s && i === P.river.length - 1) }));
+      let hand = P.hand.slice(), drawn = false;
+      if (P.drawn != null && h.turn === s && hand.includes(P.drawn)) { hand = hand.filter(id => id !== P.drawn).concat([P.drawn]); drawn = true; }
+      const melds = P.melds.map(m => {
+        if (m.type === 'ankan') return { tiles: [{ id: m.tiles[0], down: true }, { id: m.tiles[1] }, { id: m.tiles[2] }, { id: m.tiles[3], down: true }] };
+        const rr = (m.from - s + 4) % 4, rest = m.tiles.filter(id => id !== m.called && id !== m.added).map(id => ({ id }));
+        const called = { id: m.called, side: true, stack: m.added != null ? m.added : null };
+        rest.splice(rr === 3 ? 0 : rr === 2 ? 1 : rest.length, 0, called);
+        return { tiles: rest };
+      });
+      seats.push({ r, wind: WIND(G.seatWind(s)), name: p.name, score: p.score, turn: h.turn === s, riichi: !!P.riichi, river, hand, drawn, melds: r === 0 ? [] : melds, show: !!S.reveal });
+    }
+    const dora = []; for (let i = 0; i < h.doraCount; i++) dora.push(h.doraInds[i]);
+    return { round: G.roundName(), honba: G.honba, kyotaku: G.kyotaku, wall: h.wall.length, dora, seats };
+  }
+  function use3d() { return !!(S.tilt && window.Table3D); }
+
   // 画面の更新。牌の要素はできるだけ作り直さず、変わった所だけ書き換える
   // (作り直すとマウスを乗せている牌の「浮く」アニメーションがやり直しになり、震えて見える)
   function render() {
     const G = S.G; if (!G || !G.h) return;
     const order = [1, 2, 3, 0].map(i => (S.me + i) % 4);
-    const boardInner = centerHTML() + order.map(layerHTML).join('');
+    const d3 = use3d();
+    const boardInner = d3 ? '' : centerHTML() + order.map(layerHTML).join('');
     const handHTML = handAreaHTML();
     const tbl = $('#table');
     const board = tbl.querySelector(':scope > .board'), hand = tbl.querySelector(':scope > .hand-area');
     if (!board || !hand) {
       tbl.innerHTML = `<div class="board">${boardInner}</div>` + handHTML;
-      S.boardInner = boardInner; return;
+      S.boardInner = boardInner;
+      if (d3) { const b = tbl.querySelector('.board'); b.classList.add('b3d'); window.Table3D.mount(b); window.Table3D.update(snap3d()); }
+      return;
     }
     if (S.boardInner !== boardInner) {
       const overlays = [...board.querySelectorAll(':scope > .callout, :scope > .badge')];
       board.innerHTML = boardInner; overlays.forEach(o => board.appendChild(o));
       S.boardInner = boardInner;
     }
+    board.classList.toggle('b3d', d3);
+    if (d3) { window.Table3D.mount(board); window.Table3D.update(snap3d()); }
+    else if (window.Table3D) window.Table3D.unmount();
     patchHand(hand, handHTML);
   }
   function patchHand(hand, html) {
@@ -1175,7 +1203,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     const actions = 48, gaps = 10 + 8, pad = 24, bottom = 8, lift = 10;
     // 手牌1枚の幅 = 卓の幅 / 15.5、手牌の高さ ≒ 幅 × 1.43
     // 立体表示では卓が奥に倒れて低く見えるぶん、少し大きくできる
-    const flat = document.body.classList.contains('tilt') ? 0.88 : 1;
+    const flat = 1;
     const byHeight = (innerHeight - top - actions - gaps - pad - bottom - lift) / (flat + 1.6 / 15.5);
     const side = matchMedia('(min-width:1200px)').matches ? 184 : 0;
     const byWidth = innerWidth - 32 - 340 - 14 - side - pad;
@@ -1195,7 +1223,8 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     $('#ask').onclick = () => coach('advice');
     $('#reveal').onchange = e => { S.reveal = e.target.checked; render(); };
     $('#tilt').checked = !!S.tilt; document.body.classList.toggle('tilt', !!S.tilt);
-    $('#tilt').onchange = e => { S.tilt = e.target.checked; document.body.classList.toggle('tilt', S.tilt); saveSettings(); fitTable(); };
+    $('#tilt').onchange = e => { S.tilt = e.target.checked; document.body.classList.toggle('tilt', S.tilt); saveSettings(); fitTable(); S.boardInner = null; render(); };
+    addEventListener('table3d-ready', () => { S.boardInner = null; render(); });
     $('#speed').value = String(S.speedLv);
     $('#rule').value = S.rule || 'majsoul';
     $('#stats-btn').onclick = () => showStats(false);
