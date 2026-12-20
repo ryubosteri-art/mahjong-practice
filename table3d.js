@@ -160,18 +160,19 @@ function seatGroup(s, st) {
     const dot = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.13, 16), new THREE.MeshStandardMaterial({ color: 0xc0392b }));
     dot.position.set(0, 0.57, C / 2 - 0.55); grp.add(dot);
   }
-  if (s.r !== 0) {
-    // 手牌: 立てて並べる。ツモ牌は少し離す
-    const n = s.hand.length, edgeZ = 11.3;
-    let hx = -(n * (W + GAP) + (s.drawn ? 0.4 : 0)) / 2 - 1.5;
-    s.hand.forEach((id, i) => {
-      if (s.drawn && i === n - 1) hx += 0.4;
-      const t = standing(id, s.show); t.position.set(hx + W / 2, 0, edgeZ); grp.add(t); hx += W + GAP;
-    });
+  // 手牌と鳴いた牌を 1 列にまとめて中央に寄せる (端に置くと画面から見切れるため)
+  //   左から: 手牌 (立てる) → 少し空けて → 鳴いた牌 (寝かせる、最初に鳴いたものが一番右)
+  const edgeZ = 10.1, n = s.r !== 0 ? s.hand.length : 0;
+  const meldW = s.melds.reduce((a, m) => a + m.tiles.reduce((b, t) => b + (t.side ? L : W) + GAP, 0) + 0.35, 0);
+  const handW = n ? n * (W + GAP) + (s.drawn ? 0.4 : 0) : 0;
+  const total = handW + (n && meldW ? 0.6 : 0) + meldW;
+  let hx = -total / 2;
+  for (let i = 0; i < n; i++) {
+    if (s.drawn && i === n - 1) hx += 0.4;
+    const t = standing(s.hand[i], s.show); t.position.set(hx + W / 2, 0, edgeZ); grp.add(t); hx += W + GAP;
   }
-  // 鳴いた牌: 右端に表向きで寝かせる
-  let mx = 11.2;
-  const mz = 11.2;
+  let mx = total / 2;
+  const mz = edgeZ - 0.1;
   s.melds.forEach(m => {
     for (let i = m.tiles.length - 1; i >= 0; i--) {
       const mt = m.tiles[i];
