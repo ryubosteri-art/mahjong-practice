@@ -29,6 +29,8 @@
       const out = new Uint8Array(got); let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; } return out;
     },
     // mode: '4p' (四人麻雀) / '3p' (三人麻雀)。モデルが違うので、切り替えたらワーカーを作り直す
+    // 読み込みに失敗したら全部捨てて、次はまっさらな状態から読み直す
+    hardReset() { this.ws.forEach(w => w.terminate()); this.ws = []; this.next = 0; this.bytes = null; this.mode = null; for (const id in this.wait) { this.wait[id].rej(new Error('reset')); delete this.wait[id]; } },
     async load(want, onProgress, mode = '4p') {
       const n = Math.min(want, this.size());
       if (this.mode !== mode) { this.ws.forEach(w => w.terminate()); this.ws = []; this.next = 0; if (this.bytes) this.bytes.model = null; this.mode = mode; }
@@ -1214,6 +1216,18 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     say(`${first}がおすすめ！`);
   }
   function alertBox(msg) { S.startNote = msg; }
+  // AI を読み込めなかったとき: 対局を始めずに「再読み込み / CPU 強めで始める」を選んでもらう
+  function loadFailChoice(name, e) {
+    return new Promise(res => {
+      const ov = document.createElement('div'); ov.className = 'ov lf-ov';
+      ov.innerHTML = `<div class="dlg" role="alertdialog" aria-labelledby="lf-h"><h2 id="lf-h">${esc(name)} を読み込めませんでした</h2>
+        <p>通信が不安定だったり、端末のメモリが足りなかったりすると失敗することがあります。</p>
+        <p class="lf-err">${esc(String(e && e.message || e))}</p>
+        <div class="st-actions"><button class="stats-btn" data-c="cpu">CPU 強めで始める</button><button class="primary" data-c="retry">再読み込みする</button></div></div>`;
+      ov.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { ov.remove(); res(b.dataset.c); });
+      document.body.appendChild(ov); ov.querySelector('[data-c="retry"]').focus();
+    });
+  }
   async function start() {
     const NPL = +$('#players').value === 3 ? 3 : 4;
     const types = ['opp1', 'opp2', 'opp3'].slice(0, NPL - 1).map(id => $('#' + id).value).map(t => NPL === 3 && t === 'pxr' ? 'miai' : t);
@@ -1236,17 +1250,23 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
       const btn = $('#start'), label = btn.textContent;
       btn.disabled = true;
       try {
-        btn.textContent = 'Miai を読み込み中…';
-        await MiaiWorker.load(miaiSeats.length, p => { btn.textContent = `Miai を読み込み中… ${Math.round(p * 100)}%`; }, NPL === 3 ? '3p' : '4p');
-        await MiaiWorker.reset();
-        const t = new MB.MiaiTable(MJ, MiaiWorker.backend(), miaiSeats, { bot: 'B', onError: e => { console.warn(e); addLog('Miai でエラーが起きたので、この局は CPU 強めで代打ちします', 'warn'); } });
-        await t.init(+$('#length').value === 1);
-        S.miai = t;
-      } catch (e) {
-        console.error(e);
-        seats.forEach(p => { if (p.type === 'miai') { p.type = 'cpu2'; p.name = p.name.replace('Miai', 'CPU 強め'); } });
-        S.assistMiai = false;
-        alertBox('Miai を読み込めなかったので、CPU 強めと簡易エンジンで始めます。(' + e.message + ')');
+      for (;;) {
+        try {
+          btn.textContent = 'Miai を読み込み中…';
+          await MiaiWorker.load(miaiSeats.length, p => { btn.textContent = `Miai を読み込み中… ${Math.round(p * 100)}%`; }, NPL === 3 ? '3p' : '4p');
+          await MiaiWorker.reset();
+          const t = new MB.MiaiTable(MJ, MiaiWorker.backend(), miaiSeats, { bot: 'B', onError: e => { console.warn(e); addLog('Miai でエラーが起きたので、この局は CPU 強めで代打ちします', 'warn'); } });
+          await t.init(+$('#length').value === 1);
+          S.miai = t; break;
+        } catch (e) {
+          console.error(e); MiaiWorker.hardReset();
+          if (await loadFailChoice('Miai', e) === 'retry') continue;
+          seats.forEach(p => { if (p.type === 'miai') { p.type = 'cpu2'; p.name = p.name.replace('Miai', 'CPU 強め'); } });
+          S.assistMiai = false;
+          alertBox('Miai を読み込めなかったので、CPU 強めと簡易エンジンで始めました。');
+          break;
+        }
+      }
       } finally { btn.disabled = false; btn.textContent = label; }
     }
     S.pxr = null;
@@ -1255,13 +1275,20 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
       const btn = $('#start'), label = btn.textContent;
       btn.disabled = true;
       try {
-        btn.textContent = 'pxr を読み込み中…';
-        await PxrWorker.load(p => { btn.textContent = `pxr を読み込み中… ${Math.round(p * 100)}%`; });
-        S.pxr = new window.PxrBridge.PxrTable(MJ, PxrWorker.client(), pxrSeats, { onError: e => { console.warn(e); addLog('pxr でエラーが起きたので、この対局の残りは CPU 強めで代打ちします', 'warn'); } });
-      } catch (e) {
-        console.error(e);
-        seats.forEach(p => { if (p.type === 'pxr') { p.type = 'cpu2'; p.name = p.name.replace('pxr', 'CPU 強め'); } });
-        alertBox('pxr を読み込めなかったので、CPU 強めで始めます。(' + e.message + ')');
+      for (;;) {
+        try {
+          btn.textContent = 'pxr を読み込み中…';
+          await PxrWorker.load(p => { btn.textContent = `pxr を読み込み中… ${Math.round(p * 100)}%`; });
+          S.pxr = new window.PxrBridge.PxrTable(MJ, PxrWorker.client(), pxrSeats, { onError: e => { console.warn(e); addLog('pxr でエラーが起きたので、この対局の残りは CPU 強めで代打ちします', 'warn'); } });
+          break;
+        } catch (e) {
+          console.error(e);
+          if (await loadFailChoice('pxr', e) === 'retry') continue;
+          seats.forEach(p => { if (p.type === 'pxr') { p.type = 'cpu2'; p.name = p.name.replace('pxr', 'CPU 強め'); } });
+          alertBox('pxr を読み込めなかったので、CPU 強めで始めました。');
+          break;
+        }
+      }
       } finally { btn.disabled = false; btn.textContent = label; }
     }
     $('#setup').hidden = true;
