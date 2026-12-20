@@ -689,6 +689,112 @@
     msgAdd('a', localComment(A), adviceTask(A, o).meta);
   }
 
+  // ---------- 成績 (このブラウザの中だけに保存) ----------
+  const Stats = {
+    KEY: 'mj-stats-v1', cur: null, hand: null,
+    load() { try { const d = JSON.parse(localStorage.getItem(this.KEY) || 'null'); return d && Array.isArray(d.games) ? d : { games: [] }; } catch (e) { return { games: [] }; } },
+    save(d) { try { localStorage.setItem(this.KEY, JSON.stringify(d)); } catch (e) { } },
+    put() {
+      if (!this.cur) return;
+      const d = this.load(), i = d.games.findIndex(g => g.id === this.cur.id);
+      if (i >= 0) d.games[i] = this.cur; else d.games.push(this.cur);
+      if (d.games.length > 2000) d.games.splice(0, d.games.length - 2000);
+      this.save(d);
+    },
+    startGame(G) {
+      const opp = G.players.filter((p, s) => s !== S.me).map(p => p.type).sort();
+      this.cur = { id: Date.now(), at: new Date().toISOString(), rule: G.rule, length: G.length, opp, done: false,
+        hands: 0, win: 0, tsumo: 0, winPts: 0, dealin: 0, dealinPts: 0, riichi: 0, furo: 0, draw: 0, drawTen: 0, rank: null, score: null };
+      this.hand = null;
+      this.put();
+    },
+    onEvent(G, type, d) {
+      const c = this.cur; if (!c) return;
+      const me = S.me;
+      if (type === 'handStart') { c.hands++; this.hand = { riichi: false, furo: false }; this.put(); return; }
+      if (type === 'gameover') {
+        c.done = true; c.rank = d.ranking.indexOf(me) + 1; c.score = G.players[me].score;
+        this.put(); return;
+      }
+      const H = this.hand; if (!H) return;
+      if (type === 'riichi' && d.seat === me && !H.riichi) { H.riichi = true; c.riichi++; }
+      if (type === 'call' && d.seat === me && !H.furo) { H.furo = true; c.furo++; }
+      if (type === 'result') {
+        const val = (w, tsumo) => {
+          const isD = w.seat === G.dealer;
+          if (!tsumo) return MJ.payOf(w.result.base, isD, false).ron;
+          const p = MJ.payOf(w.result.base, isD, true);
+          return isD ? p.all * 3 : p.dealer + p.child * 2;
+        };
+        if (d.kind === 'tsumo' || d.kind === 'ron') {
+          const mine = d.winners.find(w => w.seat === me);
+          if (mine) { c.win++; c.winPts += val(mine, d.kind === 'tsumo'); if (d.kind === 'tsumo') c.tsumo++; }
+          else if (d.kind === 'ron' && d.from === me) { c.dealin++; c.dealinPts += d.winners.reduce((a, w) => a + val(w, false), 0); }
+        } else if (d.kind === 'draw') { c.draw++; if (d.tenpai.includes(me)) c.drawTen++; }
+        this.hand = null;
+        this.put();
+      }
+    }
+  };
+  const OPP_NAME = { miai: 'Miai', pxr: 'pxr', cpu2: 'CPU 強め', cpu: 'CPU 標準', claude: 'Claude' };
+  function oppLabel(opp) {
+    const cnt = {};
+    for (const t of opp) cnt[t] = (cnt[t] || 0) + 1;
+    return Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a] || a.localeCompare(b)).map(t => OPP_NAME[t] + (cnt[t] > 1 ? '×' + cnt[t] : '')).join('・');
+  }
+  function showStats(back) {
+    const ov = $('#stats'), all = Stats.load().games;
+    const f = showStats.f || (showStats.f = { opp: 'all', rule: 'all' });
+    const opps = [...new Set(all.map(g => oppLabel(g.opp)))];
+    if (f.opp !== 'all' && !opps.includes(f.opp)) f.opp = 'all';
+    const gs = all.filter(g => (f.opp === 'all' || oppLabel(g.opp) === f.opp) && (f.rule === 'all' || g.rule === f.rule));
+    const sum = k => gs.reduce((a, g) => a + (g[k] || 0), 0);
+    const hands = sum('hands'), done = gs.filter(g => g.done && g.rank);
+    const pct = (a, b) => b ? (a / b * 100).toFixed(1) + '%' : '—';
+    const ranks = [1, 2, 3, 4].map(r => done.filter(g => g.rank === r).length);
+    const avgRank = done.length ? (done.reduce((a, g) => a + g.rank, 0) / done.length).toFixed(2) : '—';
+    const avg = (a, b) => b ? Math.round(a / b).toLocaleString() : '—';
+    const card = (k, v, s) => `<div class="st-card"><div class="k">${k}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`;
+    const bar = done.length ? `<div class="st-ranks">${ranks.map((n, i) => n ? `<span class="r${i + 1}" style="flex:${n}">${i + 1}位 ${n}</span>` : '').join('')}</div>` : '';
+    const recent = gs.slice().reverse().slice(0, 10).map(g => {
+      const dt = new Date(g.at), ds = `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+      return `<tr><td>${ds}</td><td>${g.done ? `<b>${g.rank}位</b>` : '<span class="muted">途中まで</span>'}</td><td class="num">${g.score != null ? g.score.toLocaleString() + '点' : ''}</td><td>${esc(oppLabel(g.opp))}</td><td>${g.rule === 'tenhou' ? '天鳳' : '雀魂'}${g.length === 2 ? '・東南' : ''}</td></tr>`;
+    }).join('');
+    const sel = (id, cur, opts) => `<select id="${id}">${opts.map(([v, l]) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+    ov.innerHTML = `<div class="dlg"><h2>成績</h2>
+      <div class="st-filters">対戦相手 ${sel('st-opp', f.opp, [['all', 'すべて'], ...opps.map(o => [o, o])])} ルール ${sel('st-rule', f.rule, [['all', 'すべて'], ['majsoul', '雀魂'], ['tenhou', '天鳳']])}</div>
+      ${gs.length ? `
+      <div class="st-grid">
+        ${card('平均順位', avgRank, `${done.length}戦`)}
+        ${card('トップ率', pct(ranks[0], done.length))}
+        ${card('ラス率', pct(ranks[3], done.length))}
+        ${card('和了率', pct(sum('win'), hands), `${sum('win')} / ${hands}局`)}
+        ${card('放銃率', pct(sum('dealin'), hands), `${sum('dealin')} / ${hands}局`)}
+        ${card('立直率', pct(sum('riichi'), hands), `${sum('riichi')} / ${hands}局`)}
+        ${card('副露率', pct(sum('furo'), hands), `${sum('furo')} / ${hands}局`)}
+        ${card('ツモ率', pct(sum('tsumo'), sum('win')), '和了のうち')}
+        ${card('平均打点', avg(sum('winPts'), sum('win')), '和了1回あたり')}
+        ${card('平均放銃点', avg(sum('dealinPts'), sum('dealin')), '放銃1回あたり')}
+        ${card('流局時聴牌率', pct(sum('drawTen'), sum('draw')), `${sum('drawTen')} / ${sum('draw')}回`)}
+      </div>
+      ${bar}
+      <table class="st-recent"><tbody>${recent}</tbody></table>` : '<p class="muted">まだ記録がありません。対局すると自動で記録されます。</p>'}
+      <p class="st-note">局ごとの数字は途中でやめた対局も含みます。順位は最後まで打った対局だけ。成績はこのブラウザの中だけに保存されます(ほかの端末とは共有されません)。</p>
+      <div class="st-actions"><button class="danger" id="st-reset">記録を消す</button><button class="primary" id="st-close">${back ? '戻る' : '閉じる'}</button></div></div>`;
+    ov.hidden = false;
+    $('#st-opp').onchange = e => { f.opp = e.target.value; showStats(back); };
+    $('#st-rule').onchange = e => { f.rule = e.target.value; showStats(back); };
+    $('#st-close').onclick = () => { ov.hidden = true; };
+    $('#st-reset').onclick = () => {
+      if (!$('#st-reset').dataset.sure) { $('#st-reset').dataset.sure = '1'; $('#st-reset').textContent = 'もう一度押すと全部消えます'; return; }
+      Stats.save({ games: [] });
+      // 対局中なら、その対局はここから先だけ数える
+      if (Stats.cur && !Stats.cur.done) { Object.assign(Stats.cur, { hands: 0, win: 0, tsumo: 0, winPts: 0, dealin: 0, dealinPts: 0, riichi: 0, furo: 0, draw: 0, drawTen: 0 }); Stats.put(); }
+      else Stats.cur = null;
+      showStats(back);
+    };
+  }
+
   // ---------- エージェント ----------
   async function agent(seat, req) {
     const p = S.G.players[seat];
@@ -764,6 +870,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     const G = S.G;
     if (S.miai) await S.miai.onEvent(G, type, d);
     if (S.pxr) await S.pxr.onEvent(G, type, d);
+    Stats.onEvent(G, type, d);
     if (type === 'handStart') {
       S.reserve = null;
       S.log = []; addLog(`${G.roundName()} ${G.honba}本場 開始 ・ 親: ${G.players[G.dealer].name}`, 'head');
@@ -895,7 +1002,8 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     const tenhou = G.rule === 'tenhou', UMA = [20, 10, -10, -20];
     const pt = (s, i) => { const v = (G.players[s].score - 30000) / 1000 + UMA[i] + (i === 0 ? 20 : 0); return (v > 0 ? '+' : '') + v.toFixed(1); };
     const rows = d.ranking.map((s, i) => `<tr class="${s === S.me ? 'me' : ''}"><td>${i + 1}位</td><td>${esc(G.players[s].name)}</td><td class="num"><b>${G.players[s].score.toLocaleString()}</b></td>${tenhou ? `<td class="num">${pt(s, i)}</td>` : ''}</tr>`).join('');
-    ov.innerHTML = `<div class="dlg"><h2>終局</h2><table class="scores">${rows}</table><button class="primary" id="again">新しく対局する</button></div>`;
+    ov.innerHTML = `<div class="dlg"><h2>終局</h2><table class="scores">${rows}</table><div class="st-actions"><button class="stats-btn" id="go-stats">📊 成績を見る</button><button class="primary" id="again">新しく対局する</button></div></div>`;
+    $('#go-stats').onclick = () => showStats(true);
     ov.hidden = false;
     $('#again').onclick = () => { ov.hidden = true; $('#setup').hidden = false; };
   }
@@ -970,6 +1078,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     }
     $('#setup').hidden = true;
     S.G = new MJ.Game({ players: seats, agent, emit, length: +$('#length').value, rule: S.rule });
+    Stats.startGame(S.G);
     $('#subline').innerHTML = `<span>${$('#length').value === '2' ? '四人東南戦' : '四人東風戦'}</span><span>${S.rule === 'tenhou' ? '天鳳ルール準拠' : '雀魂ルール準拠'}</span><span>持ち時間なし</span>`;
     fitTable();
     S.log = []; S.convo = []; $('#chat-log').innerHTML = '';
@@ -1026,6 +1135,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     $('#reveal').onchange = e => { S.reveal = e.target.checked; render(); };
     $('#speed').value = String(S.speedLv);
     $('#rule').value = S.rule || 'majsoul';
+    $('#stats-btn').onclick = () => showStats(false);
     $('#speed').onchange = e => { S.speedLv = +e.target.value; saveSettings(); };
     $('#hint').onchange = e => { S.hint = e.target.checked; saveSettings(); render(); };
     $('#freq2').value = S.freq;

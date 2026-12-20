@@ -196,6 +196,23 @@ details summary{cursor:pointer;font-size:13px;font-weight:700}
 .dlg{background:var(--panel);color:var(--ink);border-radius:14px;padding:18px 20px;width:min(560px,100%);max-height:100%;overflow-y:auto;display:flex;flex-direction:column;gap:12px;box-shadow:0 10px 40px rgba(0,0,0,.3)}
 .dlg h2{font-family:var(--f-tile);font-size:24px;margin:0;letter-spacing:.1em}
 .dlg p{margin:0}
+.stats-btn{font:inherit;font-size:14px;padding:6px 14px;border-radius:999px;border:1px solid var(--line,#ccc);background:var(--panel);color:var(--ink);cursor:pointer}
+.stats-btn:hover{filter:brightness(.96)}
+.st-filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:13px}
+.st-filters select{font:inherit;padding:3px 6px}
+.st-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}
+.st-card{border:1px solid var(--line,#ddd);border-radius:10px;padding:8px 10px;background:rgba(0,0,0,.02)}
+.st-card .k{font-size:12px;color:var(--muted)}
+.st-card .v{font-size:21px;font-weight:700;font-variant-numeric:tabular-nums}
+.st-card .s{font-size:11px;color:var(--muted)}
+.st-ranks{display:flex;height:22px;border-radius:6px;overflow:hidden;font-size:11px;font-weight:700;color:#fff}
+.st-ranks span{display:flex;align-items:center;justify-content:center;min-width:0;white-space:nowrap;overflow:hidden}
+.st-ranks .r1{background:#c9a227}.st-ranks .r2{background:#7a8a99}.st-ranks .r3{background:#a0794f}.st-ranks .r4{background:#b85450}
+.st-recent{font-size:12.5px;width:100%;border-collapse:collapse}
+.st-recent td{padding:3px 4px;border-bottom:1px solid var(--line,#eee)}
+.st-note{font-size:11.5px;color:var(--muted)}
+.st-actions{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.st-actions button.danger{background:none;border:1px solid #c66;color:#b44;border-radius:8px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer}
 .win-block{display:flex;flex-direction:column;gap:6px;border-bottom:1px solid var(--line);padding-bottom:10px}
 .res-hand{display:flex;flex-wrap:wrap;gap:1px;align-items:flex-end;--w:clamp(18px,4.6vw,28px)}
 .res-hand .t,.res-hand .meld .t{--w:inherit}
@@ -275,6 +292,7 @@ table.scores tr.me td{font-weight:700}
         <label>CPUの速さ <select id="speed" class="speed-sel"><option value="1">1 とても遅い</option><option value="2">2 遅い</option><option value="3">3 普通</option><option value="4">4 速い</option><option value="5">5 最速</option></select></label>
         <label><input type="checkbox" id="hint"> おすすめ牌に印</label>
         <label><input type="checkbox" id="reveal"> 他家の手牌を公開(検討用)</label>
+        <button type="button" id="stats-btn" class="stats-btn">📊 成績を見る</button>
       </div>
       <div class="mascot" id="mascot">
         <div class="bubble" id="bubble">対局設定を選んで、はじめよう！</div>
@@ -323,6 +341,7 @@ table.scores tr.me td{font-weight:700}
 </div>
 
 <div class="ov" id="result" hidden></div>
+<div class="ov" id="stats" hidden></div>
 <div class="ov" id="setup">
   <div class="dlg setup">
     <h2>対局設定</h2>
@@ -351,10 +370,10 @@ table.scores tr.me td{font-weight:700}
     <button class="primary" id="start">対局開始</button>
   </div>
 </div>
-<script>window.APP_VER="15348b5a"</script>
-<script src="engine.js?v=15348b5a"></script>
-<script src="miai-bridge.js?v=15348b5a"></script>
-<script src="pxr-bridge.js?v=15348b5a"></script>
-<script src="ui.js?v=15348b5a"></script>
+<script>window.APP_VER="ca566d13"</script>
+<script src="engine.js?v=ca566d13"></script>
+<script src="miai-bridge.js?v=ca566d13"></script>
+<script src="pxr-bridge.js?v=ca566d13"></script>
+<script src="ui.js?v=ca566d13"></script>
 </body>
 </html>
