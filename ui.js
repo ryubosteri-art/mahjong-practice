@@ -81,10 +81,13 @@
   };
   const MB = window.MiaiBridge;
   const CPU_WAIT = { 1: 1600, 2: 1000, 3: 550, 4: 250, 5: 0 };
+  // CPUの速さはバーで 1〜5 の間を細かく選べる。間の値は前後の段階の待ち時間をなめらかにつなぐ
+  const waitOf = lv => { lv = Math.min(5, Math.max(1, +lv || 3)); const i = Math.floor(lv); return i >= 5 ? 0 : Math.round(CPU_WAIT[i] + (CPU_WAIT[i + 1] - CPU_WAIT[i]) * (lv - i)); };
+  const speedName = lv => lv >= 5 ? '最速' : ['とても遅い', '遅い', '普通', '速い'][Math.min(3, Math.max(0, Math.round(lv) - 1))];
   // 最近の Miai の考える時間(手番ごと)。目標時間を「たいていの手番で考え終わる長さ」に合わせる
   const MIAI_T = [];
   function paceTarget(type) {
-    const ms = CPU_WAIT[S.speedLv] ?? 550;
+    const ms = waitOf(S.speedLv);
     if (type !== 'miai' || S.speedLv >= 5 || MIAI_T.length < 4) return ms;
     const s = MIAI_T.slice().sort((a, b) => a - b), p75 = s[Math.floor(s.length * 0.75)];
     return Math.max(ms, Math.min(p75, 2500));
@@ -963,7 +966,7 @@
   async function agentInner(seat, req) {
     const p = S.G.players[seat];
     if (p.type === 'human') return humanDecide(seat, req);
-    if (p.type === 'claude' && S.sampleOK && req.type === 'turn') { await sleep(CPU_WAIT[S.speedLv] ?? 550); return claudeTurn(seat, req); }
+    if (p.type === 'claude' && S.sampleOK && req.type === 'turn') { await sleep(waitOf(S.speedLv)); return claudeTurn(seat, req); }
     // 打牌のテンポをそろえる: 手番が来てから「目標時間」になるまで待つ(考えがそれより長ければ待たない)
     const t0 = performance.now();
     let r = null;
@@ -1367,7 +1370,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     $('#tilt').onchange = e => { S.tilt = e.target.checked; document.body.classList.toggle('tilt', S.tilt); if (S.tilt) load3d(); saveSettings(); fitTable(); S.boardInner = null; render(); };
     addEventListener('table3d-ready', () => { S.boardInner = null; if (S.G) render(); });
     addEventListener('table3d-failed', () => { S.tilt = false; saveSettings(); $('#tilt').checked = false; document.body.classList.remove('tilt'); S.boardInner = null; if (S.G) render(); addLog('この端末では立体表示を使えないので、平面の卓に戻しました', 'warn'); });
-    $('#speed').value = String(S.speedLv);
+    $('#speed').value = String(S.speedLv); $('#speed-lab').textContent = speedName(S.speedLv);
     $('#rule').value = S.rule || 'majsoul';
     // 人数: 三麻では相手は 2 人、pxr は選べない
     const syncPlayers = () => {
@@ -1378,7 +1381,8 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     $('#players').value = String(S.players || 4); $('#players').onchange = syncPlayers; syncPlayers();
     $('#stats-btn').onclick = () => showStats(false);
     $('#quit-btn').onclick = quitGame;
-    $('#speed').onchange = e => { S.speedLv = +e.target.value; saveSettings(); };
+    $('#speed').oninput = e => { S.speedLv = +e.target.value; $('#speed-lab').textContent = speedName(S.speedLv); };
+    $('#speed').onchange = e => { S.speedLv = +e.target.value; $('#speed-lab').textContent = speedName(S.speedLv); saveSettings(); };
     $('#hint').onchange = e => { S.hint = e.target.checked; saveSettings(); render(); };
     $('#freq2').value = S.freq;
     $('#freq2').onchange = e => { S.freq = e.target.value; saveSettings(); };

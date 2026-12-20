@@ -52,7 +52,11 @@ header.bar label{display:flex;align-items:center;gap:5px;cursor:pointer}
   header.bar .sub span{display:block}
   header.bar .sub span+span::before{content:none}
   header.bar .toggles{margin-left:0;flex-direction:column;align-items:center;gap:12px;font-size:15px}
-  header.bar .speed-sel{font-size:14px}
+  header.bar .speed-row{display:inline-flex;align-items:center;gap:6px}
+.speed-range{width:130px;accent-color:var(--go);cursor:pointer}
+.speed-end{font-size:12px;color:var(--muted)}
+.speed-lab{display:inline-block;min-width:4.5em;font-size:13px;font-weight:700;color:var(--go)}
+.speed-sel{font-size:14px}
   header.bar .mascot{display:flex}
 }
 #table{min-width:0}
@@ -338,7 +342,7 @@ body.tilt #table{background:#15382a;background-image:none}
     <header class="bar">
       <h1>麻雀練習卓</h1><span class="sub" id="subline"><span>四人東風戦</span><span>雀魂/天鳳ルール</span><span>持ち時間なし</span></span>
       <div class="toggles">
-        <label>CPUの速さ <select id="speed" class="speed-sel"><option value="1">1 とても遅い</option><option value="2">2 遅い</option><option value="3">3 普通</option><option value="4">4 速い</option><option value="5">5 最速</option></select></label>
+        <label class="speed-row">CPUの速さ <span class="speed-end">遅</span><input type="range" id="speed" class="speed-range" min="1" max="5" step="0.1" value="3" aria-label="CPUの速さ"><span class="speed-end">速</span> <span id="speed-lab" class="speed-lab">普通</span></label>
         <label><input type="checkbox" id="hint"> おすすめ牌に印</label>
         <label><input type="checkbox" id="reveal"> 他家の手牌を公開(検討用)</label>
         <label><input type="checkbox" id="tilt"> 立体表示</label>
@@ -359,7 +363,7 @@ body.tilt #table{background:#15382a;background-image:none}
           <circle cx="60" cy="104" r="9" class="m-dot"/><circle cx="60" cy="104" r="4" class="m-body"/>
         </svg>
       </div>
-      <div class="updated">最終更新 2026/12/21 00:21</div>
+      <div class="updated">最終更新 2026/12/21 00:22</div>
     </header>
     <section id="table" aria-label="卓">
       <div class="idle"><span data-idle="27"></span><span data-idle="28"></span><span data-idle="4" data-red="1"></span><span data-idle="13"></span><span data-idle="22"></span><span data-idle="33"></span><br>対局設定を選んで開始してください</div>
@@ -390,7 +394,7 @@ body.tilt #table{background:#15382a;background-image:none}
     ・<a href="https://github.com/microsoft/onnxruntime" target="_blank" rel="noopener">ONNX Runtime Web</a> (<a href="ort/LICENSE.txt">MIT</a>、© Microsoft)
     ・特徴量計算に <a href="pxr/THIRD-PARTY.txt">yamawake (MIT)・riichienv-core (Apache-2.0) ほか</a>
     <br>立体表示: <a href="https://threejs.org/" target="_blank" rel="noopener">three.js</a> (<a href="vendor/three/LICENSE">MIT</a>)
-    <div class="updated foot">最終更新 2026/12/21 00:21</div>
+    <div class="updated foot">最終更新 2026/12/21 00:22</div>
   </footer>
 </div>
 
@@ -426,10 +430,10 @@ body.tilt #table{background:#15382a;background-image:none}
     <button class="primary" id="start">対局開始</button>
   </div>
 </div>
-<script>window.APP_VER="27f9c6fb"</script>
-<script src="engine.js?v=27f9c6fb"></script>
-<script src="miai-bridge.js?v=27f9c6fb"></script>
-<script src="pxr-bridge.js?v=27f9c6fb"></script>
-<script src="ui.js?v=27f9c6fb"></script>
+<script>window.APP_VER="6a1ed0a3"</script>
+<script src="engine.js?v=6a1ed0a3"></script>
+<script src="miai-bridge.js?v=6a1ed0a3"></script>
+<script src="pxr-bridge.js?v=6a1ed0a3"></script>
+<script src="ui.js?v=6a1ed0a3"></script>
 </body>
 </html>
