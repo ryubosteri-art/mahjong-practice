@@ -77,8 +77,8 @@
     sample: null, sampleOK: false, adviceCtl: null, adviceKey: '',
     resultWait: null, convo: [], speedLv: 3, log: [], analysis: null, riichiMode: false, chiPick: false, kanPick: false
   };
-  try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint, speedLv: sv.speedLv || S.speedLv }); } catch (e) { }
-  const saveSettings = () => { try { localStorage.setItem('mj-settings', JSON.stringify({ freq: S.freq, tier: S.tier, hint: S.hint, speedLv: S.speedLv })); } catch (e) { } };
+  try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint, speedLv: sv.speedLv || S.speedLv, rule: sv.rule === 'tenhou' ? 'tenhou' : 'majsoul' }); } catch (e) { }
+  const saveSettings = () => { try { localStorage.setItem('mj-settings', JSON.stringify({ freq: S.freq, tier: S.tier, hint: S.hint, speedLv: S.speedLv, rule: S.rule })); } catch (e) { } };
 
   // ---------- 牌 ----------
   // 筒子・索子は SVG で絵柄を描く (viewBox 30x40)
@@ -809,7 +809,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
         if (mine) say(`やったね！ +${mine.gain.toLocaleString()}点`);
         else if (d.kind === 'ron' && d.from === me) say('どんまい…次は押し引きを見直そう');
         else say(`${G0.players[d.winners[0].seat].name}の和了。次いこう！`);
-      } else if (d.kind === 'draw') say(d.tenpai.includes(me) ? '流局。聴牌でよかった！' : '流局だね');
+      } else if (d.kind === 'draw') say(d.nagashi && d.nagashi.includes(me) ? '流し満貫！やったね' : d.tenpai.includes(me) ? '流局。聴牌でよかった！' : '流局だね');
       else say('途中流局だって');
     }
     const G = S.G, ov = $('#result');
@@ -825,13 +825,13 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
         return `<div class="win-block">
           <div class="win-who"><b>${esc(seatLabel(w.seat))}</b>${d.kind === 'ron' ? ` <span class="muted">← ${esc(G.players[d.from].name)}</span>` : ''}</div>
           <div class="res-hand">${handHTML}</div>
-          <ul class="yaku">${yakuListHTML(r)}</ul>
+          <ul class="yaku">${yakuListHTML(r)}</ul>${w.pao ? `<p class="muted">包: ${esc(G.players[w.pao.seat].name)}の責任払い(${w.pao.name})</p>` : ''}
           <div class="pts">${pts} <b>+${w.gain.toLocaleString()}</b></div></div>`;
       }).join('');
       body += `<div class="res-dora"><span>ドラ表示 ${d.dora.map(id => tileHTML(id, 'sm')).join('')}</span>${d.ura.length ? `<span>裏 ${d.ura.map(id => tileHTML(id, 'sm')).join('')}</span>` : ''}</div>`;
     } else if (d.kind === 'draw') {
-      head = '流局';
-      body = `<p>${d.tenpai.length ? '聴牌: ' + d.tenpai.map(s => esc(G.players[s].name)).join('、') : '全員ノーテン'}</p>` +
+      head = d.nagashi && d.nagashi.length ? '流し満貫' : '流局';
+      body = (d.nagashi && d.nagashi.length ? `<p>流し満貫: ${d.nagashi.map(s => esc(G.players[s].name)).join('、')}</p>` : '') + `<p>${d.tenpai.length ? '聴牌: ' + d.tenpai.map(s => esc(G.players[s].name)).join('、') : '全員ノーテン'}</p>` +
         d.tenpai.map(s => `<div class="res-hand small"><span class="muted">${esc(G.players[s].name)}</span> ${d.hands[s].map(id => tileHTML(id, 'sm')).join('')}</div>`).join('');
     } else { head = '途中流局'; body = `<p>${d.reason}</p>`; }
     const tbl = [0, 1, 2, 3].map(s => `<tr class="${s === S.me ? 'me' : ''}"><td>${WIND(G.seatWind(s))}</td><td>${esc(G.players[s].name)}</td><td class="num">${d.before[s].toLocaleString()}</td><td class="num ${d.deltas[s] > 0 ? 'up' : d.deltas[s] < 0 ? 'down' : ''}">${d.deltas[s] > 0 ? '+' : ''}${d.deltas[s] ? d.deltas[s].toLocaleString() : '±0'}</td><td class="num"><b>${G.players[s].score.toLocaleString()}</b></td></tr>`).join('');
@@ -852,13 +852,16 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
         return `結果: ${who(w.seat)}が${head}${d.kind === 'ron' ? `(放銃: ${who(d.from)})` : ''} ${pts} +${w.gain} / 役: ${yk} / 和了牌 ${MJ.tileName(w.tile)} / 手牌 ${hand}`;
       }).join('\n') + ` ／ あなたの点数 ${G.players[S.me].score}`;
     }
-    if (d.kind === 'draw') return `結果: 流局 ・ 聴牌: ${d.tenpai.length ? d.tenpai.map(who).join('、') : 'なし'} ／ あなたの点数 ${G.players[S.me].score}`;
+    if (d.kind === 'draw') return `結果: 流局${d.nagashi && d.nagashi.length ? '(流し満貫: ' + d.nagashi.map(who).join('、') + ')' : ''} ・ 聴牌: ${d.tenpai.length ? d.tenpai.map(who).join('、') : 'なし'} ／ あなたの点数 ${G.players[S.me].score}`;
     return `結果: 途中流局(${d.reason})`;
   }
   function showGameOver(d) {
     { const rk = d.ranking.indexOf(S.me) + 1; say(rk === 1 ? 'トップ！おめでとう🎉' : rk === 4 ? 'ラスかぁ…もう1回やろう！' : `${rk}位！おつかれさま`); }
     const G = S.G, ov = $('#result');
-    const rows = d.ranking.map((s, i) => `<tr class="${s === S.me ? 'me' : ''}"><td>${i + 1}位</td><td>${esc(G.players[s].name)}</td><td class="num"><b>${G.players[s].score.toLocaleString()}</b></td></tr>`).join('');
+    // 天鳳: 30000点返し・ウマ10-20 (オカ+20はトップ)
+    const tenhou = G.rule === 'tenhou', UMA = [20, 10, -10, -20];
+    const pt = (s, i) => { const v = (G.players[s].score - 30000) / 1000 + UMA[i] + (i === 0 ? 20 : 0); return (v > 0 ? '+' : '') + v.toFixed(1); };
+    const rows = d.ranking.map((s, i) => `<tr class="${s === S.me ? 'me' : ''}"><td>${i + 1}位</td><td>${esc(G.players[s].name)}</td><td class="num"><b>${G.players[s].score.toLocaleString()}</b></td>${tenhou ? `<td class="num">${pt(s, i)}</td>` : ''}</tr>`).join('');
     ov.innerHTML = `<div class="dlg"><h2>終局</h2><table class="scores">${rows}</table><button class="primary" id="again">新しく対局する</button></div>`;
     ov.hidden = false;
     $('#again').onclick = () => { ov.hidden = true; $('#setup').hidden = false; };
@@ -885,7 +888,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
   function alertBox(msg) { S.startNote = msg; }
   async function start() {
     const types = ['opp1', 'opp2', 'opp3'].map(id => $('#' + id).value);
-    S.freq = $('#freq').value; $('#freq2').value = S.freq; S.tier = $('#tier').value; S.oppTier = $('#oppTier').value; saveSettings();
+    S.freq = $('#freq').value; $('#freq2').value = S.freq; S.tier = $('#tier').value; S.oppTier = $('#oppTier').value; S.rule = $('#rule').value; saveSettings();
     S.me = Math.floor(Math.random() * 4);
     const seats = [];
     let oi = 0, cnt = {};
@@ -918,8 +921,8 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
       } finally { btn.disabled = false; btn.textContent = label; }
     }
     $('#setup').hidden = true;
-    S.G = new MJ.Game({ players: seats, agent, emit, length: +$('#length').value });
-    $('#subline').innerHTML = `<span>${$('#length').value === '2' ? '四人東南戦' : '四人東風戦'}</span><span>雀魂ルール準拠</span><span>持ち時間なし</span>`;
+    S.G = new MJ.Game({ players: seats, agent, emit, length: +$('#length').value, rule: S.rule });
+    $('#subline').innerHTML = `<span>${$('#length').value === '2' ? '四人東南戦' : '四人東風戦'}</span><span>${S.rule === 'tenhou' ? '天鳳ルール準拠' : '雀魂ルール準拠'}</span><span>持ち時間なし</span>`;
     fitTable();
     S.log = []; S.convo = []; $('#chat-log').innerHTML = '';
     if (S.startNote) { const n = document.createElement('div'); n.className = 'msg sys'; n.textContent = S.startNote; $('#chat-log').appendChild(n); S.startNote = ''; }
@@ -974,6 +977,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     $('#ask').onclick = () => coach('advice');
     $('#reveal').onchange = e => { S.reveal = e.target.checked; render(); };
     $('#speed').value = String(S.speedLv);
+    $('#rule').value = S.rule || 'majsoul';
     $('#speed').onchange = e => { S.speedLv = +e.target.value; saveSettings(); };
     $('#hint').onchange = e => { S.hint = e.target.checked; saveSettings(); render(); };
     $('#freq2').value = S.freq;

@@ -268,7 +268,7 @@ table.scores tr.me td{font-weight:700}
 <div class="wrap">
   <div class="layout">
     <header class="bar">
-      <h1>麻雀練習卓</h1><span class="sub" id="subline"><span>四人東風戦</span><span>雀魂ルール準拠</span><span>持ち時間なし</span></span>
+      <h1>麻雀練習卓</h1><span class="sub" id="subline"><span>四人東風戦</span><span>雀魂/天鳳ルール</span><span>持ち時間なし</span></span>
       <div class="toggles">
         <label>CPUの速さ <select id="speed" class="speed-sel"><option value="1">1 とても遅い</option><option value="2">2 遅い</option><option value="3">3 普通</option><option value="4">4 速い</option><option value="5">5 最速</option></select></label>
         <label><input type="checkbox" id="hint"> おすすめ牌に印</label>
@@ -322,6 +322,7 @@ table.scores tr.me td{font-weight:700}
     <h2>対局設定</h2>
     <div class="group">
       <h3>対局</h3>
+      <div class="row"><label for="rule">ルール</label><select id="rule"><option value="majsoul" selected>雀魂ルール</option><option value="tenhou">天鳳ルール</option></select></div>
       <div class="row"><label for="length">長さ</label><select id="length"><option value="1" selected>東風戦(東1〜東4局)</option><option value="2">東南戦(半荘)</option></select></div>
     </div>
     <div class="group">
@@ -344,9 +345,9 @@ table.scores tr.me td{font-weight:700}
     <button class="primary" id="start">対局開始</button>
   </div>
 </div>
-<script>window.APP_VER="b54e1b9f"</script>
-<script src="engine.js?v=b54e1b9f"></script>
-<script src="miai-bridge.js?v=b54e1b9f"></script>
-<script src="ui.js?v=b54e1b9f"></script>
+<script>window.APP_VER="142f507b"</script>
+<script src="engine.js?v=142f507b"></script>
+<script src="miai-bridge.js?v=142f507b"></script>
+<script src="ui.js?v=142f507b"></script>
 </body>
 </html>

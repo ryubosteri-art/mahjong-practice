@@ -240,6 +240,8 @@ const MJ = (function () {
     }
     for (const d of decompose(c)) for (const sc of waitScenarios(d, ctx.winK)) { const r = evalNormal(ctx, d, sc); r.wait = sc.wait; cands.push(r); }
     let best = null;
+    // 天鳳: ダブル役満なし (四暗刻単騎・国士十三面・純正九蓮・大四喜も1倍。役満同士の複合はあり)
+    if (o.noDouble) for (const r of cands) r.yakuman = r.yakuman.map(y => y.mult > 1 ? Object.assign({}, y, { mult: 1 }) : y);
     for (const r of cands) {
       const ymult = r.yakuman.reduce((a, y) => a + y.mult, 0);
       const yhan = r.yaku.reduce((a, y) => a + y.han, 0);
@@ -268,6 +270,7 @@ const MJ = (function () {
       this.players = o.players.map(p => ({ name: p.name, type: p.type, score: 25000 }));
       this.round = 0; this.honba = 0; this.kyotaku = 0; this.over = false; this.handNo = 0;
       this.length = o.length || 1; // 1=東風戦, 2=東南戦
+      this.rule = o.rule === 'tenhou' ? 'tenhou' : 'majsoul'; // ルール: 雀魂 / 天鳳
       this.lastRound = this.length * 4 - 1; // オーラスの局番号
     }
     get dealer() { return this.round % 4; }
@@ -308,7 +311,7 @@ const MJ = (function () {
     isFuriten(s, waits) { const P = this.h.P[s]; return P.riichiFuriten || P.furitenTemp || waits.some(k => P.discKinds.has(k)); }
     winCtx(s) {
       const P = this.h.P[s];
-      return { melds: P.melds, seatWind: this.seatWind(s), roundWind: this.roundWind(), riichi: P.riichi, ippatsu: P.ippatsu, doraInd: this.doraInds().map(kindOf), uraInd: this.h.uraInds.slice(0, this.h.doraCount).map(kindOf) };
+      return { noDouble: this.rule === 'tenhou', melds: P.melds, seatWind: this.seatWind(s), roundWind: this.roundWind(), riichi: P.riichi, ippatsu: P.ippatsu, doraInd: this.doraInds().map(kindOf), uraInd: this.h.uraInds.slice(0, this.h.doraCount).map(kindOf) };
     }
     async playHand() {
       const ids = shuffle([...Array(136).keys()], this.rng);
@@ -375,7 +378,7 @@ const MJ = (function () {
         await this.emit('discard', { seat: cur, tile, riichi: declaring });
         const res = await this.askCalls(cur, tile, { houtei: h.wall.length === 0 });
         if (res.rons.length) {
-          if (res.rons.length === 3) return await this.abortive('三家和了');
+          if (res.rons.length === 3 && this.rule === 'tenhou') return await this.abortive('三家和了');
           return await this.win(res.rons, false, cur);
         }
         if (declaring) {
@@ -403,6 +406,12 @@ const MJ = (function () {
           Q.melds.push({ type, tiles: sortIds(used.concat(tile)), called: tile, from: cur });
           Q.kuikae = cl.type === 'kan' ? [] : this.kuikaeOf(cl.type, k, used);
           cur = cl.seat;
+          // 包(責任払い): 大三元の3つ目・大四喜の4つ目をポン/大明槓させた人
+          if (type === 'pon' || type === 'minkan') {
+            const sets = x => Q.melds.filter(m => m.type !== 'chi' && x(m.tiles[0] >> 2)).length;
+            if (k >= 31 && sets(kk => kk >= 31) === 3) Q.pao = { name: '大三元', seat: cur };
+            if (k >= 27 && k <= 30 && sets(kk => kk >= 27 && kk <= 30) === 4) Q.pao = { name: '大四喜', seat: cur };
+          }
           await this.emit('call', { seat: cl.seat, type, tile, from: res.call.from });
           if (cl.type === 'kan') { h.kanCount++; h.kanSeats.push(cur); h.pendingDora++; needDraw = true; rinshanNext = true; }
           else { needDraw = false; rinshanNext = false; }
@@ -534,20 +543,34 @@ const MJ = (function () {
     async win(list, tsumo, from) {
       const h = this.h, deltas = [0, 0, 0, 0], d = this.dealer, winners = [];
       list.forEach((w, i) => {
-        const r = w.result, isD = w.seat === d, delta = [0, 0, 0, 0];
-        if (tsumo) {
-          for (let s = 0; s < 4; s++) if (s !== w.seat) {
-            const pay = (isD || s === d ? r100(r.base * 2) : r100(r.base)) + 100 * this.honba;
-            delta[s] -= pay; delta[w.seat] += pay;
-          }
-        } else {
-          const pay = r100(r.base * (isD ? 6 : 4)) + (i === 0 ? 300 * this.honba : 0);
-          delta[from] -= pay; delta[w.seat] += pay;
-        }
+        const r = w.result, isD = w.seat === d, delta = [0, 0, 0, 0], P0 = h.P[w.seat];
+        const give = (s, v) => { delta[s] -= v; delta[w.seat] += v; };
+        const mul = isD ? 6 : 4;
+        // 包(責任払い)が掛かるか
+        const pao = P0.pao && P0.pao.seat !== w.seat && r.yakuman.some(y => y.name === P0.pao.name) ? P0.pao : null;
+        const honbaRon = i === 0 ? 300 * this.honba : 0; // ダブロン・トリロンの積み棒は頭ハネ
+        if (pao && this.rule === 'tenhou') {
+          // 天鳳: 複合役満を含む全額が対象。ツモは包者が全額、ロンは放銃者と折半。積み棒は包者
+          const total = r100(r.base * mul);
+          if (tsumo) give(pao.seat, total + 300 * this.honba);
+          else if (from === pao.seat) give(from, total + honbaRon);
+          else { give(from, total / 2); give(pao.seat, total / 2 + honbaRon); }
+        } else if (pao) {
+          // 雀魂: 包の役満の分だけが対象 (ツモは包者が全額、ロンは折半)。残りと積み棒は通常どおり
+          const ym = r.yakuman.find(y => y.name === pao.name), paoAmt = 8000 * ym.mult * mul, rest = r.base - 8000 * ym.mult;
+          if (tsumo) {
+            give(pao.seat, paoAmt);
+            for (let s = 0; s < 4; s++) if (s !== w.seat) give(s, (rest ? (isD || s === d ? r100(rest * 2) : r100(rest)) : 0) + 100 * this.honba);
+          } else if (from === pao.seat) give(from, r100(r.base * mul) + honbaRon);
+          else { give(from, paoAmt / 2 + (rest ? r100(rest * mul) : 0) + honbaRon); give(pao.seat, paoAmt / 2); }
+        } else if (tsumo) {
+          for (let s = 0; s < 4; s++) if (s !== w.seat) give(s, (isD || s === d ? r100(r.base * 2) : r100(r.base)) + 100 * this.honba);
+        } else give(from, r100(r.base * mul) + honbaRon);
         if (i === 0) delta[w.seat] += this.kyotaku * 1000;
+        w.pao = pao;
         for (let s = 0; s < 4; s++) deltas[s] += delta[s];
         const P = h.P[w.seat];
-        winners.push({ seat: w.seat, tile: w.tile, result: r, hand: P.hand.slice(), melds: P.melds.map(m => Object.assign({}, m, { tiles: m.tiles.slice() })), riichi: P.riichi, gain: delta[w.seat] });
+        winners.push({ seat: w.seat, tile: w.tile, result: r, pao: w.pao, hand: P.hand.slice(), melds: P.melds.map(m => Object.assign({}, m, { tiles: m.tiles.slice() })), riichi: P.riichi, gain: delta[w.seat] });
       });
       const before = this.players.map(p => p.score);
       this.kyotaku = 0;
@@ -558,10 +581,16 @@ const MJ = (function () {
     async exhaustive() {
       const h = this.h, ten = [0, 1, 2, 3].filter(s => shanten(counts(h.P[s].hand), h.P[s].melds.length) === 0);
       const deltas = [0, 0, 0, 0];
-      if (ten.length && ten.length < 4) for (let s = 0; s < 4; s++) deltas[s] = ten.includes(s) ? 3000 / ten.length : -3000 / (4 - ten.length);
+      // 流し満貫: 河が全部么九牌で、1枚も鳴かれていない (自分が鳴いていてもよい)。聴牌料の代わりに満貫ツモ分を受け取る
+      const nagashi = [0, 1, 2, 3].filter(s => h.P[s].river.length && h.P[s].river.every(r => isYao(r.id >> 2) && !r.called));
+      if (nagashi.length) {
+        for (const n of nagashi) for (let s = 0; s < 4; s++) if (s !== n) {
+          const v = n === this.dealer || s === this.dealer ? 4000 : 2000; deltas[s] -= v; deltas[n] += v;
+        }
+      } else if (ten.length && ten.length < 4) for (let s = 0; s < 4; s++) deltas[s] = ten.includes(s) ? 3000 / ten.length : -3000 / (4 - ten.length);
       const before = this.players.map(p => p.score);
       deltas.forEach((v, s) => this.players[s].score += v);
-      await this.emit('result', { kind: 'draw', tenpai: ten, deltas, before, hands: h.P.map(P => P.hand.slice()) });
+      await this.emit('result', { kind: 'draw', tenpai: ten, nagashi, deltas, before, hands: h.P.map(P => P.hand.slice()) });
       return { type: 'draw', dealerTenpai: ten.includes(this.dealer) };
     }
     async abortive(reason) {
