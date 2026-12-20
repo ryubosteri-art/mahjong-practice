@@ -205,10 +205,10 @@ function seatGroup(s, st) {
   });
   // 立直棒
   if (s.riichi) {
-    const stick = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.12, 0.32), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 }));
-    stick.position.set(0, 0.56, C / 2 - 0.55); grp.add(stick);
-    const dot = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.13, 16), new THREE.MeshStandardMaterial({ color: 0xc0392b }));
-    dot.position.set(0, 0.57, C / 2 - 0.55); grp.add(dot);
+    const stick = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.08, 0.2), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 }));
+    stick.position.set(0, 0.54, C / 2 - 0.2); grp.add(stick);
+    const dot = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.09, 16), new THREE.MeshStandardMaterial({ color: 0xc0392b }));
+    dot.position.set(0, 0.555, C / 2 - 0.2); grp.add(dot);
   }
   // 手牌と鳴いた牌を 1 列にまとめて中央に寄せる (端に置くと画面から見切れるため)
   //   左から: 手牌 (立てる) → 少し空けて → 鳴いた牌 (寝かせる、最初に鳴いたものが一番右)
