@@ -133,13 +133,17 @@
     }
     return FACE[key];
   }
+  // 牌の絵柄: FluffyStuff/riichi-mahjong-tiles (CC0, パブリックドメイン)
+  const HONOR_FILE = ['Ton', 'Nan', 'Shaa', 'Pei', 'Haku', 'Hatsu', 'Chun'];
+  function tileFile(k, red) {
+    if (k >= 27) return HONOR_FILE[k - 27];
+    return ['Man', 'Pin', 'Sou'][Math.floor(k / 9)] + (k % 9 + 1) + (red ? '-Dora' : '');
+  }
   function tileHTML(id, cls = '', attrs = '') {
     if (id == null || id < 0) return `<span class="t back ${cls}" ${attrs}></span>`;
-    const k = id >> 2, red = MJ.isRed(id), rc = red ? ' red' : '';
-    if (k < 9) return `<span class="t s-m${rc} ${cls}" ${attrs} title="${MJ.tileName(id)}"><b>${KAN[k]}</b><i>萬</i></span>`;
-    if (k < 27) return `<span class="t s-${k < 18 ? 'p' : 's'}${rc} ${cls}" ${attrs} title="${MJ.tileName(id)}">${faceSVG(k, red)}</span>`;
-    const g = MJ.NAMES[k];
-    return `<span class="t hon h${k} ${cls}" ${attrs} title="${g}"><b>${k === 31 ? '' : g}</b></span>`;
+    const k = id >> 2, red = MJ.isRed(id);
+    const suit = k < 27 ? ' s-' + 'mps'[Math.floor(k / 9)] : ' hon h' + k;
+    return `<span class="t fi${suit}${red ? ' red' : ''} ${cls}" ${attrs} title="${MJ.tileName(id)}"><img class="fimg" src="tiles/${tileFile(k, red)}.svg" alt="${MJ.tileName(id)}" draggable="false"></span>`;
   }
   window.__tileHTML = tileHTML;
   const kindHTML = (k, cls = '') => tileHTML(k * 4 + 3, cls);
@@ -964,7 +968,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
   document.addEventListener('DOMContentLoaded', () => {
     bindTable();
     fitTable();
-    document.querySelectorAll('[data-idle]').forEach(el => { el.outerHTML = tileHTML(+el.dataset.idle * 4 + 1); });
+    document.querySelectorAll('[data-idle]').forEach(el => { el.outerHTML = el.dataset.red ? tileHTML(16) : tileHTML(+el.dataset.idle * 4 + 1); });
     $('#freq').value = S.freq; $('#tier').value = S.tier; $('#hint').checked = S.hint;
     $('#start').onclick = start;
     $('#ask').onclick = () => coach('advice');

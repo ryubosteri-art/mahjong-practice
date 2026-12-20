@@ -28,3 +28,7 @@ CPUやMiai相手に四人東風戦(設定で東南戦も可)を打ちながら�
 
 ## 公開
 Settings → Pages で `main` ブランチの `/ (root)` を選ぶと公開される。
+
+## 牌の絵柄
+
+`tiles/` の牌画像は [FluffyStuff/riichi-mahjong-tiles](https://github.com/FluffyStuff/riichi-mahjong-tiles)（CC0 / パブリックドメイン）を軽量化して使っています。

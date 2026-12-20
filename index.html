@@ -253,6 +253,9 @@ table.scores tr.me td{font-weight:700}
 .m-mouth{fill:none;stroke:var(--hon);stroke-width:3;stroke-linecap:round}
 .m-arm{fill:none;stroke:var(--tile-edge);stroke-width:7;stroke-linecap:round}
 .m-dot{fill:var(--pin)}
+.t.fi .fimg{width:94%;height:94%;object-fit:contain;display:block;pointer-events:none;-webkit-user-drag:none;user-select:none}
+.t.fi.red::after{display:none}
+.t.fi.h31:not(.hint)::before{display:none}
 @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
 @keyframes pop{0%{transform:scale(.92)}100%{transform:scale(1)}}
 .chat-log{overflow-x:hidden}
@@ -287,7 +290,7 @@ table.scores tr.me td{font-weight:700}
       </div>
     </header>
     <section id="table" aria-label="卓">
-      <div class="idle"><span class="t hon h27"><b>東</b></span><span class="t hon h28"><b>南</b></span><span class="t s-m red"><b>五</b><i>萬</i></span><span class="t s-p" data-idle="13"></span><span class="t s-s" data-idle="22"></span><span class="t hon h33"><b>中</b></span><br>対局設定を選んで開始してください</div>
+      <div class="idle"><span data-idle="27"></span><span data-idle="28"></span><span data-idle="4" data-red="1"></span><span data-idle="13"></span><span data-idle="22"></span><span data-idle="33"></span><br>対局設定を選んで開始してください</div>
     </section>
     <aside class="coach" aria-label="アシスタント">
       <div class="coach-head"><h2>アシスタント</h2>
@@ -341,9 +344,9 @@ table.scores tr.me td{font-weight:700}
     <button class="primary" id="start">対局開始</button>
   </div>
 </div>
-<script>window.APP_VER="15eedf7d"</script>
-<script src="engine.js?v=15eedf7d"></script>
-<script src="miai-bridge.js?v=15eedf7d"></script>
-<script src="ui.js?v=15eedf7d"></script>
+<script>window.APP_VER="b54e1b9f"</script>
+<script src="engine.js?v=b54e1b9f"></script>
+<script src="miai-bridge.js?v=b54e1b9f"></script>
+<script src="ui.js?v=b54e1b9f"></script>
 </body>
 </html>
