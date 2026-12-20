@@ -43,3 +43,9 @@ Settings → Pages で `main` ブランチの `/ (root)` を選ぶと公開さ�
 - 特徴量の計算は pxr_rs（MIT）を WebAssembly にビルドしたもの。中に yamawake（MIT）と riichienv-core（Apache-2.0）などが入っています（`pxr/THIRD-PARTY.txt`）。
 - 推論は [ONNX Runtime Web](https://github.com/microsoft/onnxruntime)（MIT, © Microsoft）。
 - 変換の手順は `tools/pxr-build/` に置いています。
+
+## 三人麻雀
+
+対局設定の「人数」で三人麻雀(三麻)も選べます。2m〜8m なし・チーなし・北抜き(抜きドラ)・ツモ損あり・35000点持ちで、40000点を基準に延長と和了止めを判定します。
+雀魂ルールと天鳳ルールの違い(ロンの積み棒 300点/200点、天鳳の終局スコアは 40000点返し・ウマ+20/0/-20)も切り替えに合わせています。
+Miai は三人麻雀用のモデル `models/riichi-3p-2612.safetensors`(Miai Riichi Viewer 0.90.build261217 同梱、改変なし、sha256 は配布元の sha256.json と一致)を使います。pxr は四人麻雀専用です。

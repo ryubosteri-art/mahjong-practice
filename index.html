@@ -372,16 +372,18 @@ body.tilt #table{background:#15382a;background-image:none}
     <h2>対局設定</h2>
     <div class="group">
       <h3>対局</h3>
+      <div class="row"><label for="players">人数</label><select id="players"><option value="4" selected>四人麻雀</option><option value="3">三人麻雀(三麻)</option></select></div>
       <div class="row"><label for="rule">ルール</label><select id="rule"><option value="majsoul" selected>雀魂ルール</option><option value="tenhou">天鳳ルール</option></select></div>
-      <div class="row"><label for="length">長さ</label><select id="length"><option value="1" selected>東風戦(東1〜東4局)</option><option value="2">東南戦(半荘)</option></select></div>
+      <div class="row"><label for="length">長さ</label><select id="length"><option value="1" selected>東風戦</option><option value="2">東南戦(半荘)</option></select></div>
     </div>
     <div class="group">
       <h3>対戦相手</h3>
       <div class="row"><label for="opp1">相手 1</label><select id="opp1"><option value="miai" selected>Miai</option><option value="pxr">pxr</option><option value="cpu2">CPU 強め</option><option value="cpu">CPU 標準</option></select></div>
       <div class="row"><label for="opp2">相手 2</label><select id="opp2"><option value="miai" selected>Miai</option><option value="pxr">pxr</option><option value="cpu2">CPU 強め</option><option value="cpu">CPU 標準</option></select></div>
-      <div class="row"><label for="opp3">相手 3</label><select id="opp3"><option value="miai" selected>Miai</option><option value="pxr">pxr</option><option value="cpu2">CPU 強め</option><option value="cpu">CPU 標準</option></select></div>
+      <div class="row" id="opp3row"><label for="opp3">相手 3</label><select id="opp3"><option value="miai" selected>Miai</option><option value="pxr">pxr</option><option value="cpu2">CPU 強め</option><option value="cpu">CPU 標準</option></select></div>
       <div class="row" hidden><label for="oppTier">Claude</label><select id="oppTier"><option value="quick">速い</option></select></div>
       <p class="note">Miai は自己対戦の強化学習で作られた麻雀AIです(1打ごとに少し考えます)。CPU 強めは押し引き・鳴き判断を入れた牌効率型です。</p>
+      <p class="note" id="sanma-note" hidden>三人麻雀: 2m〜8m なし・チーなし・北抜き(抜きドラ)・ツモ損あり・35000点持ち(40000点で終了判定)。pxr は四人麻雀専用なので選べません。</p>
     </div>
     <div class="group">
       <h3>アシスタント</h3>
@@ -395,10 +397,10 @@ body.tilt #table{background:#15382a;background-image:none}
     <button class="primary" id="start">対局開始</button>
   </div>
 </div>
-<script>window.APP_VER="7d4631d8"</script>
-<script src="engine.js?v=7d4631d8"></script>
-<script src="miai-bridge.js?v=7d4631d8"></script>
-<script src="pxr-bridge.js?v=7d4631d8"></script>
-<script src="ui.js?v=7d4631d8"></script>
+<script>window.APP_VER="fdd97304"</script>
+<script src="engine.js?v=fdd97304"></script>
+<script src="miai-bridge.js?v=fdd97304"></script>
+<script src="pxr-bridge.js?v=fdd97304"></script>
+<script src="ui.js?v=fdd97304"></script>
 </body>
 </html>

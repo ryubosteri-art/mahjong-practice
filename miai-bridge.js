@@ -62,13 +62,13 @@
       if (type === 'handStart') {
         this.broken = false; this.last = {}; this.reachFed = {}; this.knownDora = 1;
         const base = {
-          type: 'start_kyoku', bakaze: HON[Math.min(3, Math.floor(G.round / 4))], kyoku: G.round % 4 + 1,
+          type: 'start_kyoku', bakaze: HON[Math.min(3, Math.floor(G.round / G.n))], kyoku: G.round % G.n + 1,
           honba: G.honba, kyotaku: G.kyotaku, oya: G.dealer, dora_marker: pai(MJ, h.doraInds[0]),
           scores: G.players.map(p => p.score)
         };
         const first = !this.started; this.started = true;
         this.broadcast(null, s => {
-          const ev = Object.assign({}, base, { tehais: [0, 1, 2, 3].map(t => t === s ? h.P[t].hand.map(id => pai(MJ, id)) : Array(13).fill('?')) });
+          const ev = Object.assign({}, base, { tehais: G.seats().map(t => t === s ? h.P[t].hand.map(id => pai(MJ, id)) : Array(13).fill('?')) });
           return first ? [{ type: 'start_game' }, ev] : [ev];
         });
         return;
@@ -88,6 +88,7 @@
         return;
       }
       if (type === 'riichi') { this.broadcast([{ type: 'reach_accepted', actor: d.seat }]); return; }
+      if (type === 'kita') { this.broadcast([{ type: 'kita', actor: d.seat, pai: 'N' }]); return; }
       if (type === 'call') {
         const m = h.P[d.seat].melds[h.P[d.seat].melds.length - 1];
         const consumed = m.tiles.filter(id => id !== m.called).map(id => pai(MJ, id));
@@ -114,6 +115,7 @@
       if (req.type === 'turn') {
         if (rep.type === 'hora' && o.tsumo) return { type: 'tsumo' };
         if (rep.type === 'ryukyoku' && o.kyuushu) return { type: 'kyuushu' };
+        if (rep.type === 'kita' && o.kita) return { type: 'kita' };
         if (rep.type === 'ankan') { const p = paiKind(rep.consumed && rep.consumed[0]); if (p) return { type: 'ankan', kind: p.k }; }
         if (rep.type === 'kakan') { const p = paiKind(rep.pai); if (p) return { type: 'kakan', kind: p.k }; }
         if (rep.type === 'reach') {
@@ -155,6 +157,7 @@
       case 'chi': return 'チー(' + (m.consumed || []).map(N).join('') + ')';
       case 'daiminkan': case 'ankan': case 'kakan': return 'カン';
       case 'ryukyoku': return '九種九牌';
+      case 'kita': return '北抜き';
       case 'none': return 'スルー';
     }
     const r = /^reach\+dahai (\S+)/.exec(c.label || ''); if (r) return '打' + N(r[1]) + 'で立直';

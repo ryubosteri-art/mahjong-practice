@@ -27,14 +27,13 @@
       for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); got += value.length; onProgress && onProgress(Math.min(1, got / total)); }
       const out = new Uint8Array(got); let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; } return out;
     },
-    async load(want, onProgress) {
+    // mode: '4p' (四人麻雀) / '3p' (三人麻雀)。モデルが違うので、切り替えたらワーカーを作り直す
+    async load(want, onProgress, mode = '4p') {
       const n = Math.min(want, this.size());
+      if (this.mode !== mode) { this.ws.forEach(w => w.terminate()); this.ws = []; this.next = 0; if (this.bytes) this.bytes.model = null; this.mode = mode; }
       if (this.ws.length >= n) return;
-      if (!this.bytes) {
-        const wasm = await this.fetchBytes(new URL('mikiri.wasm', location.href).href);
-        const model = await this.fetchBytes(new URL('models/riichi-4p-2612.safetensors', location.href).href, onProgress);
-        this.bytes = { wasm, model };
-      }
+      if (!this.bytes) this.bytes = { wasm: await this.fetchBytes(new URL('mikiri.wasm', location.href).href), model: null };
+      if (!this.bytes.model) this.bytes.model = await this.fetchBytes(new URL(`models/riichi-${mode}-2612.safetensors`, location.href).href, onProgress);
       while (this.ws.length < n) {
         const w = new Worker('miai-worker.js' + (window.APP_VER ? '?v=' + window.APP_VER : ''));
         w.onmessage = ({ data }) => { const p = this.wait[data.id]; if (!p) return; delete this.wait[data.id]; data.ok ? p.res(data) : p.rej(new Error(data.error)); };
@@ -100,8 +99,8 @@
     sample: null, sampleOK: false, adviceCtl: null, adviceKey: '',
     resultWait: null, convo: [], speedLv: 3, log: [], analysis: null, riichiMode: false, chiPick: false, kanPick: false
   };
-  try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint, speedLv: sv.speedLv || S.speedLv, tilt: sv.tilt !== false, rule: sv.rule === 'tenhou' ? 'tenhou' : 'majsoul' }); } catch (e) { }
-  const saveSettings = () => { try { localStorage.setItem('mj-settings', JSON.stringify({ freq: S.freq, tier: S.tier, hint: S.hint, speedLv: S.speedLv, tilt: S.tilt, rule: S.rule })); } catch (e) { } };
+  try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint, speedLv: sv.speedLv || S.speedLv, tilt: sv.tilt !== false, players: sv.players === 3 ? 3 : 4, rule: sv.rule === 'tenhou' ? 'tenhou' : 'majsoul' }); } catch (e) { }
+  const saveSettings = () => { try { localStorage.setItem('mj-settings', JSON.stringify({ freq: S.freq, tier: S.tier, hint: S.hint, speedLv: S.speedLv, tilt: S.tilt, players: S.players, rule: S.rule })); } catch (e) { } };
 
   // ---------- 牌 ----------
   // 筒子・索子は SVG で絵柄を描く (viewBox 30x40)
@@ -174,7 +173,10 @@
   const kindsText = ks => ks.map(k => MJ.NAMES[k]).join(' ');
 
   // ---------- 表示ヘルパー ----------
-  const rel = s => (s - S.me + 4) % 4; // 0自分 1下家 2対面 3上家
+  // 席の見た目の位置: 0自分 1下家(右) 2対面(上) 3上家(左)。三麻は対面が空席で、2 人目は上家(左)
+  const NP = () => (S.G && S.G.n) || 4;
+  const posOf = raw => NP() === 3 && raw === 2 ? 3 : raw;
+  const rel = s => posOf((s - S.me + NP()) % NP());
   const RELNAME = ['自分', '下家', '対面', '上家'];
   function seatLabel(s) { const G = S.G; return `${WIND(G.seatWind(s))}家 ${G.players[s].name}`; }
   function addLog(text, cls = '') { S.log.push({ text, cls }); if (S.log.length > 200) S.log.shift(); renderLog(); }
@@ -182,7 +184,7 @@
   const yk = (inner, cls = '') => `<span class="yk ${cls}">${inner}</span>`;
   function meldHTML(m, owner) {
     if (m.type === 'ankan') return `<span class="meld">${tileHTML(-1)}${tileHTML(m.tiles[1])}${tileHTML(m.tiles[2])}${tileHTML(-1)}</span>`;
-    const r = (m.from - owner + 4) % 4; // 1下家 2対面 3上家
+    const r = posOf((m.from - owner + NP()) % NP()); // 1下家 2対面 3上家
     const tiles = m.tiles.filter(id => id !== m.called && id !== m.added);
     const calledEl = m.added != null ? yk(tileHTML(m.added) + tileHTML(m.called), 'dbl') : yk(tileHTML(m.called));
     const parts = tiles.map(id => tileHTML(id));
@@ -209,12 +211,14 @@
       const showDrawn = P.drawn != null && h.turn === s && ids.includes(P.drawn);
       const body = showDrawn ? ids.filter(id => id !== P.drawn) : ids;
       const t = id => S.reveal ? tileHTML(id) : tileHTML(-1);
-      edge = `<div class="edge"><span class="hand-s">${body.map(t).join('')}${showDrawn ? `<span class="dgap"></span>${t(P.drawn)}` : ''}</span><span class="melds-s">${P.melds.map(m => meldHTML(m, s)).join('')}</span></div>`;
+      edge = `<div class="edge"><span class="hand-s">${body.map(t).join('')}${showDrawn ? `<span class="dgap"></span>${t(P.drawn)}` : ''}</span><span class="melds-s">${P.melds.map(m => meldHTML(m, s)).join('')}${kitaHTML(P)}</span></div>`;
     }
     return `<div class="layer r${r}">
       <div class="plate${turn}"><span class="wind">${WIND(G.seatWind(s))}</span><span class="pn">${esc(p.name)}</span><span class="sc">${p.score.toLocaleString()}</span>${stick}</div>
       <div class="riv">${riverHTML(s)}</div>${edge}</div>`;
   }
+  // 抜いた北 (三麻)
+  function kitaHTML(P) { return P.kita && P.kita.length ? `<span class="meld kita" title="抜きドラ ${P.kita.length}枚">${P.kita.map(id => tileHTML(id)).join('')}</span>` : ''; }
   function centerHTML() {
     const G = S.G, h = G.h;
     const inds = [0, 1, 2, 3, 4].map(i => tileHTML(i < h.doraCount ? h.doraInds[i] : -1)).join('');
@@ -229,18 +233,19 @@
   // 立体表示用: 卓の状態を three.js 側に渡す形にまとめる
   function snap3d() {
     const G = S.G, h = G.h, seats = [];
-    for (let r = 0; r < 4; r++) {
-      const s = (S.me + r) % 4, P = h.P[s], p = G.players[s];
+    for (let raw = 0; raw < G.n; raw++) {
+      const s = (S.me + raw) % G.n, P = h.P[s], p = G.players[s], r = posOf(raw);
       const river = P.river.map((x, i) => ({ id: x.id, riichi: !!x.riichi, called: !!x.called, tg: !!x.tsumogiri, last: !!(h.last && h.last.seat === s && i === P.river.length - 1) }));
       let hand = P.hand.slice(), drawn = false;
       if (P.drawn != null && h.turn === s && hand.includes(P.drawn)) { hand = hand.filter(id => id !== P.drawn).concat([P.drawn]); drawn = true; }
       const melds = P.melds.map(m => {
         if (m.type === 'ankan') return { tiles: [{ id: m.tiles[0], down: true }, { id: m.tiles[1] }, { id: m.tiles[2] }, { id: m.tiles[3], down: true }] };
-        const rr = (m.from - s + 4) % 4, rest = m.tiles.filter(id => id !== m.called && id !== m.added).map(id => ({ id }));
+        const rr = posOf((m.from - s + G.n) % G.n), rest = m.tiles.filter(id => id !== m.called && id !== m.added).map(id => ({ id }));
         const called = { id: m.called, side: true, stack: m.added != null ? m.added : null };
         rest.splice(rr === 3 ? 0 : rr === 2 ? 1 : rest.length, 0, called);
         return { tiles: rest };
       });
+      if (P.kita && P.kita.length) melds.push({ tiles: P.kita.map(id => ({ id })) }); // 抜いた北は鳴きの横に表向きで
       seats.push({ r, wind: WIND(G.seatWind(s)), name: p.name, score: p.score, turn: h.turn === s, riichi: !!P.riichi, river, hand, drawn, melds: r === 0 ? [] : melds, show: !!S.reveal });
     }
     const dora = []; for (let i = 0; i < h.doraCount; i++) dora.push(h.doraInds[i]);
@@ -262,7 +267,7 @@
   // 今のドラ (表示牌の次の牌) の種類
   function doraKinds() {
     const h = S.G && S.G.h; if (!h) return [];
-    const out = []; for (let i = 0; i < h.doraCount; i++) out.push(MJ.nextDora(h.doraInds[i] >> 2));
+    const out = []; for (let i = 0; i < h.doraCount; i++) out.push((S.G.n === 3 ? MJ.nextDora3 : MJ.nextDora)(h.doraInds[i] >> 2));
     return out;
   }
   function render() {
@@ -271,7 +276,7 @@
     try { renderInner(G); } finally { S.doraNow = null; }
   }
   function renderInner(G) {
-    const order = [1, 2, 3, 0].map(i => (S.me + i) % 4);
+    const order = [1, 2, 3, 0].slice(0, NP() - 1).concat([0]).map(i => (S.me + i) % NP()).filter((v, i, a) => a.indexOf(v) === i);
     const d3 = use3d();
     const boardInner = d3 ? '' : centerHTML() + order.map(layerHTML).join('');
     const handHTML = handAreaHTML();
@@ -347,7 +352,7 @@
     if (drawn != null && P.hand.includes(drawn) && !drawnHTML) drawnHTML = mk(drawn);
     return `<div class="hand-area">
       <div class="hand-row"><div class="hand">${bodyHTML}${drawnHTML ? `<span class="drawn">${drawnHTML}</span>` : ''}</div>
-      <div class="melds mine">${P.melds.map(m => meldHTML(m, S.me)).join('')}</div></div>
+      <div class="melds mine">${P.melds.map(m => meldHTML(m, S.me)).join('')}${kitaHTML(P)}</div></div>
       <div class="actions" id="actions">${actionsHTML()}</div>
     </div>`;
   }
@@ -369,6 +374,7 @@
       if (o.riichi.length) b.push(`<button class="act rch ${S.riichiMode ? 'on' : ''}" data-act="riichi">${S.riichiMode ? '立直: 切る牌を選択' : '立直'}</button>`);
       if (o.ankan.length || o.kakan.length) b.push('<button class="act" data-act="kan">カン</button>');
       if (o.kyuushu) b.push('<button class="act" data-act="kyuushu">九種九牌</button>');
+      if (o.kita) b.push(`<button class="act" data-act="kita">${kindHTML(30, 'sm')} 北抜き</button>`);
       if (!b.length) b.push('<span class="wait-note">切る牌を選んでください</span>');
       return b.join('');
     }
@@ -427,6 +433,7 @@
     const o = pd.req.opts;
     if (a === 'tsumo') return resolve({ type: 'tsumo' });
     if (a === 'kyuushu') return resolve({ type: 'kyuushu' });
+    if (a === 'kita') return resolve({ type: 'kita' });
     if (a === 'riichi') { S.riichiMode = !S.riichiMode; return render(); }
     if (a === 'kan') {
       if (o.ankan.length + o.kakan.length === 1) return resolve(o.ankan.length ? { type: 'ankan', kind: o.ankan[0] } : { type: 'kakan', kind: o.kakan[0] });
@@ -449,10 +456,10 @@
     const lines = [];
     lines.push(`局: ${G.roundName()} ${G.honba}本場 / 供託 ${G.kyotaku * 1000}点 / 残り山 ${h.wall.length}枚 / ${G.length === 1 ? '東風戦: 東4局がオーラス(30000点未満なら南入)' : '東南戦: 南4局がオーラス(30000点未満なら西入)'}`);
     lines.push(`ドラ表示牌: ${G.doraInds().map(MJ.tileName).join(' ')} → ドラ: ${G.doraInds().map(id => MJ.NAMES[MJ.nextDora(id >> 2)]).join(' ')} (赤5は各1枚)`);
-    lines.push('点数: ' + [0, 1, 2, 3].map(i => (seat + i) % 4).map(s => `${s === seat ? 'あなた' : RELNAME[(s - seat + 4) % 4]}(${WIND(G.seatWind(s))}家${G.dealer === s ? '・親' : ''}) ${G.players[s].score}点 ${rk.indexOf(s) + 1}位`).join(' / '));
+    lines.push('点数: ' + G.seats().map(i => (seat + i) % G.n).map(s => `${s === seat ? 'あなた' : RELNAME[posOf((s - seat + G.n) % G.n)]}(${WIND(G.seatWind(s))}家${G.dealer === s ? '・親' : ''}) ${G.players[s].score}点 ${rk.indexOf(s) + 1}位`).join(' / '));
     lines.push('河 (古い順, *=立直宣言牌, ~=ツモ切り, [鳴]=鳴かれた):');
-    for (let i = 0; i < 4; i++) {
-      const s = (seat + i) % 4, Q = h.P[s];
+    for (let i = 0; i < G.n; i++) {
+      const s = (seat + i) % G.n, Q = h.P[s];
       const rv = Q.river.map(r => (r.riichi ? '*' : '') + MJ.tileName(r.id) + (r.tsumogiri ? '~' : '') + (r.called ? '[鳴]' : '')).join(' ') || '(なし)';
       const ml = Q.melds.map(m => ({ chi: 'チー', pon: 'ポン', minkan: '明槓', kakan: '加槓', ankan: '暗槓' }[m.type]) + ' ' + MJ.sortIds(m.tiles).map(MJ.tileName).join('')).join(', ');
       lines.push(` ${i === 0 ? 'あなた' : RELNAME[i]}(${WIND(G.seatWind(s))}家)${Q.riichi ? ` 【立直中 ${Q.riichiTurn + 1}巡目】` : ''}: ${rv}${ml ? ' / 副露: ' + ml : ''}`);
@@ -491,7 +498,7 @@
   function yakuStr(r) {
     if (!r) return '役なし';
     if (r.yakuman.length) return r.yakuman.map(y => y.name).join('・');
-    return r.yaku.map(y => y.name).concat(r.dora ? ['ドラ' + r.dora] : [], r.aka ? ['赤' + r.aka] : [], r.ura ? ['裏' + r.ura] : []).join('・');
+    return r.yaku.map(y => y.name).concat(r.dora ? ['ドラ' + r.dora] : [], r.aka ? ['赤' + r.aka] : [], r.ura ? ['裏' + r.ura] : [], r.kita ? ['抜き' + r.kita] : []).join('・');
   }
   const ptsStr = r => r.yakuman.length ? r.limit : `${r.fu}符${r.han}飜${r.limit ? ' ' + r.limit : ''}`;
   // 待ちの中で一番よく出る役構成を代表として表示
@@ -810,7 +817,7 @@
     },
     startGame(G) {
       const opp = G.players.filter((p, s) => s !== S.me).map(p => p.type).sort();
-      this.cur = { id: Date.now(), at: new Date().toISOString(), rule: G.rule, length: G.length, opp, done: false,
+      this.cur = { id: Date.now(), at: new Date().toISOString(), rule: G.rule, length: G.length, n: G.n, opp, done: false,
         hands: 0, win: 0, tsumo: 0, winPts: 0, dealin: 0, dealinPts: 0, riichi: 0, furo: 0, draw: 0, drawTen: 0, rank: null, score: null };
       this.hand = null;
       this.put();
@@ -851,30 +858,32 @@
   }
   function showStats(back) {
     const ov = $('#stats'), all = Stats.load().games;
-    const f = showStats.f || (showStats.f = { opp: 'all', rule: 'all' });
+    const f = showStats.f || (showStats.f = { opp: 'all', rule: 'all', n: 'all' });
+    if (!f.n) f.n = 'all';
     const opps = [...new Set(all.map(g => oppLabel(g.opp)))];
     if (f.opp !== 'all' && !opps.includes(f.opp)) f.opp = 'all';
-    const gs = all.filter(g => (f.opp === 'all' || oppLabel(g.opp) === f.opp) && (f.rule === 'all' || g.rule === f.rule));
+    const gs = all.filter(g => (f.opp === 'all' || oppLabel(g.opp) === f.opp) && (f.rule === 'all' || g.rule === f.rule) && (f.n === 'all' || String(g.n || 4) === f.n));
     const sum = k => gs.reduce((a, g) => a + (g[k] || 0), 0);
     const hands = sum('hands'), done = gs.filter(g => g.done && g.rank);
     const pct = (a, b) => b ? (a / b * 100).toFixed(1) + '%' : '—';
     const ranks = [1, 2, 3, 4].map(r => done.filter(g => g.rank === r).length);
+    const lastRank = done.filter(g => g.rank === (g.n || 4)).length;
     const avgRank = done.length ? (done.reduce((a, g) => a + g.rank, 0) / done.length).toFixed(2) : '—';
     const avg = (a, b) => b ? Math.round(a / b).toLocaleString() : '—';
     const card = (k, v, s) => `<div class="st-card"><div class="k">${k}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`;
     const bar = done.length ? `<div class="st-ranks">${ranks.map((n, i) => n ? `<span class="r${i + 1}" style="flex:${n}">${i + 1}位 ${n}</span>` : '').join('')}</div>` : '';
     const recent = gs.slice().reverse().slice(0, 10).map(g => {
       const dt = new Date(g.at), ds = `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
-      return `<tr><td>${ds}</td><td>${g.done ? `<b>${g.rank}位</b>` : '<span class="muted">途中まで</span>'}</td><td class="num">${g.score != null ? g.score.toLocaleString() + '点' : ''}</td><td>${esc(oppLabel(g.opp))}</td><td>${g.rule === 'tenhou' ? '天鳳' : '雀魂'}${g.length === 2 ? '・東南' : ''}</td></tr>`;
+      return `<tr><td>${ds}</td><td>${g.done ? `<b>${g.rank}位</b>` : '<span class="muted">途中まで</span>'}</td><td class="num">${g.score != null ? g.score.toLocaleString() + '点' : ''}</td><td>${esc(oppLabel(g.opp))}</td><td>${g.n === 3 ? '三麻・' : ''}${g.rule === 'tenhou' ? '天鳳' : '雀魂'}${g.length === 2 ? '・東南' : ''}</td></tr>`;
     }).join('');
     const sel = (id, cur, opts) => `<select id="${id}">${opts.map(([v, l]) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
     ov.innerHTML = `<div class="dlg"><h2>成績</h2>
-      <div class="st-filters">対戦相手 ${sel('st-opp', f.opp, [['all', 'すべて'], ...opps.map(o => [o, o])])} ルール ${sel('st-rule', f.rule, [['all', 'すべて'], ['majsoul', '雀魂'], ['tenhou', '天鳳']])}</div>
+      <div class="st-filters">人数 ${sel('st-n', f.n, [['all', 'すべて'], ['4', '四人'], ['3', '三人']])} 対戦相手 ${sel('st-opp', f.opp, [['all', 'すべて'], ...opps.map(o => [o, o])])} ルール ${sel('st-rule', f.rule, [['all', 'すべて'], ['majsoul', '雀魂'], ['tenhou', '天鳳']])}</div>
       ${gs.length ? `
       <div class="st-grid">
         ${card('平均順位', avgRank, `${done.length}戦`)}
         ${card('トップ率', pct(ranks[0], done.length))}
-        ${card('ラス率', pct(ranks[3], done.length))}
+        ${card('ラス率', pct(lastRank, done.length))}
         ${card('和了率', pct(sum('win'), hands), `${sum('win')} / ${hands}局`)}
         ${card('放銃率', pct(sum('dealin'), hands), `${sum('dealin')} / ${hands}局`)}
         ${card('立直率', pct(sum('riichi'), hands), `${sum('riichi')} / ${hands}局`)}
@@ -891,6 +900,7 @@
     ov.hidden = false;
     $('#st-opp').onchange = e => { f.opp = e.target.value; showStats(back); };
     $('#st-rule').onchange = e => { f.rule = e.target.value; showStats(back); };
+    $('#st-n').onchange = e => { f.n = e.target.value; showStats(back); };
     $('#st-close').onclick = () => { ov.hidden = true; };
     $('#st-reset').onclick = () => {
       if (!$('#st-reset').dataset.sure) { $('#st-reset').dataset.sure = '1'; $('#st-reset').textContent = 'もう一度押すと全部消えます'; return; }
@@ -922,7 +932,7 @@
   async function humanDecide(seat, req) {
     const G = S.G, P = G.h.P[seat], o = req.opts;
     // 立直後: 和了・カンがなければ自動ツモ切り
-    if (req.type === 'turn' && P.riichi && !o.tsumo && !o.ankan.length) { await sleep(450); return { type: 'discard', tile: o.drawn }; }
+    if (req.type === 'turn' && P.riichi && !o.tsumo && !o.ankan.length && !o.kita) { await sleep(450); return { type: 'discard', tile: o.drawn }; }
     if (S.reserve != null) {
       const id = S.reserve; S.reserve = null;
       // ツモ和了できるときは予約を使わず、いつも通り選ばせる
@@ -996,6 +1006,10 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
       addLog(`${seatLabel(d.seat)} ${({ chi: 'チー', pon: 'ポン', minkan: 'カン' })[d.type]} ${MJ.tileName(d.tile)}`);
       render(); await callBadge({ chi: 'チー', pon: 'ポン', minkan: 'カン' }[d.type], d.seat);
     }
+    if (type === 'kita') {
+      addLog(`${seatLabel(d.seat)} 北抜き`);
+      render(); await callBadge('北', d.seat);
+    }
     if (type === 'kan') {
       addLog(`${seatLabel(d.seat)} ${d.type === 'ankan' ? '暗槓' : '加槓'} ${MJ.NAMES[d.kind]}`);
       render(); await callBadge('カン', d.seat);
@@ -1020,6 +1034,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     if (r.dora) L.push(`<li><span>・ドラ</span><span>${r.dora}飜</span></li>`);
     if (r.aka) L.push(`<li><span>・赤ドラ</span><span>${r.aka}飜</span></li>`);
     if (r.ura) L.push(`<li><span>・裏ドラ</span><span>${r.ura}飜</span></li>`);
+    if (r.kita) L.push(`<li><span>・抜きドラ</span><span>${r.kita}飜</span></li>`);
     return L.join('');
   }
   // 和了・立直の瞬間に卓の上へ「ロン」「ツモ」「立直」を約1.5秒表示する
@@ -1081,7 +1096,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
       body = (d.nagashi && d.nagashi.length ? `<p>流し満貫: ${d.nagashi.map(s => esc(G.players[s].name)).join('、')}</p>` : '') + `<p>${d.tenpai.length ? '聴牌: ' + d.tenpai.map(s => esc(G.players[s].name)).join('、') : '全員ノーテン'}</p>` +
         d.tenpai.map(s => `<div class="res-hand small"><span class="muted">${esc(G.players[s].name)}</span> ${d.hands[s].map(id => tileHTML(id, 'sm')).join('')}</div>`).join('');
     } else { head = '途中流局'; body = `<p>${d.reason}</p>`; }
-    const tbl = [0, 1, 2, 3].map(s => `<tr class="${s === S.me ? 'me' : ''}"><td>${WIND(G.seatWind(s))}</td><td>${esc(G.players[s].name)}</td><td class="num">${d.before[s].toLocaleString()}</td><td class="num ${d.deltas[s] > 0 ? 'up' : d.deltas[s] < 0 ? 'down' : ''}">${d.deltas[s] > 0 ? '+' : ''}${d.deltas[s] ? d.deltas[s].toLocaleString() : '±0'}</td><td class="num"><b>${G.players[s].score.toLocaleString()}</b></td></tr>`).join('');
+    const tbl = G.seats().map(s => `<tr class="${s === S.me ? 'me' : ''}"><td>${WIND(G.seatWind(s))}</td><td>${esc(G.players[s].name)}</td><td class="num">${d.before[s].toLocaleString()}</td><td class="num ${d.deltas[s] > 0 ? 'up' : d.deltas[s] < 0 ? 'down' : ''}">${d.deltas[s] > 0 ? '+' : ''}${d.deltas[s] ? d.deltas[s].toLocaleString() : '±0'}</td><td class="num"><b>${G.players[s].score.toLocaleString()}</b></td></tr>`).join('');
     ov.innerHTML = `<div class="dlg"><h2>${head}</h2>${body}<table class="scores">${tbl}</table><button class="primary" id="next">次へ</button></div>`;
     ov.hidden = false;
     addLog(`結果: ${head}`, 'head');
@@ -1093,7 +1108,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     if (d.kind === 'tsumo' || d.kind === 'ron') {
       return d.winners.map(w => {
         const r = w.result;
-        const yk = r.yakuman.length ? r.yakuman.map(y => y.name).join('・') : r.yaku.map(y => y.name).concat(r.dora ? ['ドラ' + r.dora] : [], r.aka ? ['赤' + r.aka] : [], r.ura ? ['裏' + r.ura] : []).join('・');
+        const yk = r.yakuman.length ? r.yakuman.map(y => y.name).join('・') : r.yaku.map(y => y.name).concat(r.dora ? ['ドラ' + r.dora] : [], r.aka ? ['赤' + r.aka] : [], r.ura ? ['裏' + r.ura] : [], r.kita ? ['抜き' + r.kita] : []).join('・');
         const pts = r.yakuman.length ? r.limit : `${r.fu}符${r.han}飜${r.limit ? ' ' + r.limit : ''}`;
         const hand = MJ.sortIds(w.hand.filter(id => id !== w.tile)).map(MJ.tileName).join(' ') + (w.melds.length ? ' / 副露 ' + w.melds.map(m => MJ.sortIds(m.tiles).map(MJ.tileName).join('')).join(' ') : '');
         return `結果: ${who(w.seat)}が${head}${d.kind === 'ron' ? `(放銃: ${who(d.from)})` : ''} ${pts} +${w.gain} / 役: ${yk} / 和了牌 ${MJ.tileName(w.tile)} / 手牌 ${hand}`;
@@ -1106,8 +1121,9 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     { const rk = d.ranking.indexOf(S.me) + 1; say(rk === 1 ? 'トップ！おめでとう🎉' : rk === 4 ? 'ラスかぁ…もう1回やろう！' : `${rk}位！おつかれさま`); }
     const G = S.G, ov = $('#result');
     // 天鳳: 30000点返し・ウマ10-20 (オカ+20はトップ)
-    const tenhou = G.rule === 'tenhou', UMA = [20, 10, -10, -20];
-    const pt = (s, i) => { const v = (G.players[s].score - 30000) / 1000 + UMA[i] + (i === 0 ? 20 : 0); return (v > 0 ? '+' : '') + v.toFixed(1); };
+    // 三麻: 40000点返し・ウマ +20/0/-20 (オカ+15はトップ)
+    const tenhou = G.rule === 'tenhou', UMA = G.n === 3 ? [20, 0, -20] : [20, 10, -10, -20], RET = G.n === 3 ? 40000 : 30000, OKA = G.n === 3 ? 15 : 20;
+    const pt = (s, i) => { const v = (G.players[s].score - RET) / 1000 + UMA[i] + (i === 0 ? OKA : 0); return (v > 0 ? '+' : '') + v.toFixed(1); };
     const rows = d.ranking.map((s, i) => `<tr class="${s === S.me ? 'me' : ''}"><td>${i + 1}位</td><td>${esc(G.players[s].name)}</td><td class="num"><b>${G.players[s].score.toLocaleString()}</b></td>${tenhou ? `<td class="num">${pt(s, i)}</td>` : ''}</tr>`).join('');
     ov.innerHTML = `<div class="dlg"><h2>終局</h2><table class="scores">${rows}</table><div class="st-actions"><button class="stats-btn" id="go-stats">📊 成績を見る</button><button class="primary" id="again">新しく対局する</button></div></div>`;
     $('#go-stats').onclick = () => showStats(true);
@@ -1135,12 +1151,13 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
   }
   function alertBox(msg) { S.startNote = msg; }
   async function start() {
-    const types = ['opp1', 'opp2', 'opp3'].map(id => $('#' + id).value);
-    S.freq = $('#freq').value; $('#freq2').value = S.freq; S.tier = $('#tier').value; S.oppTier = $('#oppTier').value; S.rule = $('#rule').value; saveSettings();
-    S.me = Math.floor(Math.random() * 4);
+    const NPL = +$('#players').value === 3 ? 3 : 4;
+    const types = ['opp1', 'opp2', 'opp3'].slice(0, NPL - 1).map(id => $('#' + id).value).map(t => NPL === 3 && t === 'pxr' ? 'miai' : t);
+    S.freq = $('#freq').value; $('#freq2').value = S.freq; S.tier = $('#tier').value; S.oppTier = $('#oppTier').value; S.rule = $('#rule').value; S.players = +$('#players').value === 3 ? 3 : 4; saveSettings();
+    S.me = Math.floor(Math.random() * NPL);
     const seats = [];
     let oi = 0, cnt = {};
-    for (let s = 0; s < 4; s++) {
+    for (let s = 0; s < NPL; s++) {
       if (s === S.me) seats.push({ name: 'あなた', type: 'human' });
       else {
         const t = types[oi++]; cnt[t] = (cnt[t] || 0) + 1;
@@ -1150,13 +1167,13 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     }
     S.assistMiai = $('#assist').value === 'miai';
     S.miai = null;
-    const miaiSeats = [0, 1, 2, 3].filter(s => seats[s].type === 'miai' || (s === S.me && S.assistMiai));
+    const miaiSeats = seats.map((p, s) => s).filter(s => seats[s].type === 'miai' || (s === S.me && S.assistMiai));
     if (miaiSeats.length) {
       const btn = $('#start'), label = btn.textContent;
       btn.disabled = true;
       try {
         btn.textContent = 'Miai を読み込み中…';
-        await MiaiWorker.load(miaiSeats.length, p => { btn.textContent = `Miai を読み込み中… ${Math.round(p * 100)}%`; });
+        await MiaiWorker.load(miaiSeats.length, p => { btn.textContent = `Miai を読み込み中… ${Math.round(p * 100)}%`; }, NPL === 3 ? '3p' : '4p');
         await MiaiWorker.reset();
         const t = new MB.MiaiTable(MJ, MiaiWorker.backend(), miaiSeats, { bot: 'B', onError: e => { console.warn(e); addLog('Miai でエラーが起きたので、この局は CPU 強めで代打ちします', 'warn'); } });
         await t.init(+$('#length').value === 1);
@@ -1169,7 +1186,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
       } finally { btn.disabled = false; btn.textContent = label; }
     }
     S.pxr = null;
-    const pxrSeats = [0, 1, 2, 3].filter(s => seats[s].type === 'pxr');
+    const pxrSeats = seats.map((p, s) => s).filter(s => seats[s].type === 'pxr');
     if (pxrSeats.length) {
       const btn = $('#start'), label = btn.textContent;
       btn.disabled = true;
@@ -1186,7 +1203,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     $('#setup').hidden = true;
     S.G = new MJ.Game({ players: seats, agent, emit, length: +$('#length').value, rule: S.rule });
     Stats.startGame(S.G);
-    $('#subline').innerHTML = `<span>${$('#length').value === '2' ? '四人東南戦' : '四人東風戦'}</span><span>${S.rule === 'tenhou' ? '天鳳ルール準拠' : '雀魂ルール準拠'}</span><span>持ち時間なし</span>`;
+    $('#subline').innerHTML = `<span>${NPL === 3 ? '三人' : '四人'}${$('#length').value === '2' ? '東南戦' : '東風戦'}</span><span>${S.rule === 'tenhou' ? '天鳳ルール準拠' : '雀魂ルール準拠'}</span><span>持ち時間なし</span>`;
     fitTable();
     S.log = []; S.convo = []; $('#chat-log').innerHTML = '';
     if (S.startNote) { const n = document.createElement('div'); n.className = 'msg sys'; n.textContent = S.startNote; $('#chat-log').appendChild(n); S.startNote = ''; }
@@ -1248,6 +1265,13 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     addEventListener('table3d-failed', () => { S.tilt = false; saveSettings(); $('#tilt').checked = false; document.body.classList.remove('tilt'); S.boardInner = null; if (S.G) render(); addLog('この端末では立体表示を使えないので、平面の卓に戻しました', 'warn'); });
     $('#speed').value = String(S.speedLv);
     $('#rule').value = S.rule || 'majsoul';
+    // 人数: 三麻では相手は 2 人、pxr は選べない
+    const syncPlayers = () => {
+      const three = $('#players').value === '3';
+      $('#opp3row').hidden = three; $('#sanma-note').hidden = !three;
+      ['opp1', 'opp2'].forEach(id => { const sel = $('#' + id), o = sel.querySelector('option[value="pxr"]'); o.disabled = three; if (three && sel.value === 'pxr') sel.value = 'miai'; });
+    };
+    $('#players').value = String(S.players || 4); $('#players').onchange = syncPlayers; syncPlayers();
     $('#stats-btn').onclick = () => showStats(false);
     $('#speed').onchange = e => { S.speedLv = +e.target.value; saveSettings(); };
     $('#hint').onchange = e => { S.hint = e.target.checked; saveSettings(); render(); };
