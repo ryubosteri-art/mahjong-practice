@@ -98,7 +98,7 @@
       }
       return this.call({ op: 'load', mode }).catch(e => { this.w.terminate(); this.w = null; throw e; });
     },
-    client() { const mode = this.mode; return { decide: async state => (await this.call({ op: 'decide', state, mode })).k }; }
+    client() { const mode = this.mode; return { decide: async state => (await this.call({ op: 'decide', state, mode })).k, advise: async state => { const r = await this.call({ op: 'advise', state, mode }); return { k: r.k, scores: r.scores }; } }; }
   };
   const MB = window.MiaiBridge;
   const CPU_WAIT = { 1: 1600, 2: 1000, 3: 550, 4: 250, 5: 0 };
@@ -125,6 +125,17 @@
     const list = r.list.filter(c => c.prob >= 0.005).slice(0, 5);
     return list.length ? { list, best: list[0], src: 'pxr' } : null;
   }
+
+  // Epsilon の推奨手: 確率ではなく評価点なので、1 位との差 (×1000) を出す
+  function epsView(r) {
+    if (!r || !r.list || !r.list.length) return null;
+    const top = r.list[0].score;
+    const list = r.list.slice(0, 5).map(c => Object.assign({}, c, { diff: (c.score - top) * 1000 }));
+    return { list, best: list[0], src: 'Epsilon', diff: true };
+  }
+  // 推奨手の数字の書き方 (Miai・pxr は確率、Epsilon は 1 位との差)
+  const advNum = (M, c, i) => M.diff ? (i === 0 ? '最善' : c.diff > -0.05 ? '差 ≒0' : '差 ' + c.diff.toFixed(1)) : Math.round(c.prob * 100) + '%';
+  const advBar = (M, c) => M.diff ? Math.max(2, Math.round(100 * Math.exp(c.diff / 5))) : Math.max(2, Math.round(c.prob * 100));
 
   const S = {
     G: null, me: 0, pending: null, reveal: false, hint: true, tilt: true, sfx: true,
@@ -657,7 +668,7 @@
     return engineHTMLBase(A);
   }
   function miaiHTML(M) {
-    return `<div class="miai"><div class="miai-h">${esc(M.src || 'Miai')} の推奨</div>${M.list.map((c, i) => `<div class="mrow${i ? '' : ' top'}"><span class="ml">${c.d ? kindHTML(c.d.kind, 'sm') : ''}${esc(c.label)}</span><span class="bar"><i style="width:${Math.max(2, Math.round(c.prob * 100))}%"></i></span><span class="num">${Math.round(c.prob * 100)}%</span></div>`).join('')}</div>`;
+    return `<div class="miai"><div class="miai-h">${esc(M.src || 'Miai')} の推奨</div>${M.list.map((c, i) => `<div class="mrow${i ? '' : ' top'}"><span class="ml">${c.d ? kindHTML(c.d.kind, 'sm') : ''}${esc(c.label)}</span><span class="bar"><i style="width:${advBar(M, c)}%"></i></span><span class="num">${M.diff && i ? advNum(M, c, i).replace('差 ', '') : advNum(M, c, i)}</span></div>`).join('')}${M.diff ? '<div class="muted" style="font-size:11px;margin-top:4px">数字は最善手との評価の差 (×1000)。0 に近いほど僅差です</div>' : ''}</div>`;
   }
   function engineHTMLBase(A) {
     if (A.type === 'turn') {
@@ -748,14 +759,14 @@
 
   function localComment(A) {
     if (A.miai) {
-      const M = A.miai, b = M.best, pct = x => Math.round(x * 100) + '%';
-      let s = `おすすめ: ${b.label}（${M.src || 'Miai'} ${pct(b.prob)}）`;
+      const M = A.miai, b = M.best;
+      let s = `おすすめ: ${b.label}（${M.src || 'Miai'}${M.diff ? '' : ' ' + advNum(M, b, 0)}）`;
       if (A.type === 'turn' && b.d) {
         const a = A.an.find(a => a.k === b.d.kind);
         if (a) s += `\n・${shTxt(a.sh)}、受入れ ${a.uk}枚${A.threats.length ? `、立直者に対して${MJ.dangerLabel(a.d)}` : ''}`;
         const why = intentNote(A, b.d.kind); if (why) s += '\n' + why;
       }
-      if (M.list[1]) s += `\n・次点: ${M.list[1].label} ${pct(M.list[1].prob)}`;
+      if (M.list[1]) s += `\n・次点: ${M.list[1].label} ${advNum(M, M.list[1], 1)}`;
       return s;
     }
     if (A.type === 'turn') {
@@ -916,7 +927,8 @@
     S.analysis = pd.req.type === 'turn' ? analyzeTurn(S.me, o) : analyzeCall(S.me, o);
     S.analysis.miai = null;
     const usePxr = !!(S.pxr && S.assistPxr && !S.pxr.broken);
-    const useMiai = !usePxr && S.miai && S.assistMiai;
+    const useEps = !usePxr && !!(S.eps && S.assistEps && !S.eps.broken);
+    const useMiai = !usePxr && !useEps && S.miai && S.assistMiai;
     $('#engine').innerHTML = `<div class="eng-rec">${esc(localComment(S.analysis))}</div>` + engineHTML(S.analysis);
     if (useMiai) {
       // Miai の推奨は裏で計算が終わりしだい差し替える。それまで手牌の印は出さない
@@ -949,11 +961,25 @@
         if (!S.sampleOK) engineNote(A, o);
       });
     }
+    if (useEps) {
+      const A = S.analysis;
+      if (A.type === 'turn') A.bestK = -1;
+      $('#engine').insertAdjacentHTML('afterbegin', '<p class="muted miai-wait">Epsilon が考え中…</p>');
+      S.eps.advise(S.G, S.me, pd.req).then(r => {
+        if (S.analysis !== A || S.pending !== pd) return;
+        A.miai = epsView(r);
+        if (A.type === 'turn') A.bestK = A.miai ? (A.miai.best.d ? A.miai.best.d.kind : -1) : A.engK;
+        $('#engine').innerHTML = `<div class="eng-rec">${esc(localComment(A))}</div>` + engineHTML(A);
+        render();
+        sayAdvice(A);
+        if (!S.sampleOK) engineNote(A, o);
+      });
+    }
     $('#ask').disabled = !S.sampleOK;
     render();
     if (shouldAutoAsk(S.analysis)) coach('advice');
-    else if (!S.sampleOK && !useMiai && !usePxr) engineNote(S.analysis, o);
-    if ((useMiai || usePxr) && adviceOn(S.analysis)) say('考え中…'); else sayAdvice(S.analysis);
+    else if (!S.sampleOK && !useMiai && !usePxr && !useEps) engineNote(S.analysis, o);
+    if ((useMiai || usePxr || useEps) && adviceOn(S.analysis)) say('考え中…'); else sayAdvice(S.analysis);
   }
   // Claudeなしのときは、エンジンのおすすめを相談欄に流す
   // おすすめを出すか (毎打牌 / 重要な場面のみ / 出さない)
@@ -1448,7 +1474,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
   function sayAdvice(A) {
     // おすすめを出さない設定・場面では、マスコットもおすすめを言わない
     if (!S.hint || !A || !adviceOn(A)) return say('じっくり考えてね');
-    if (A.miai) return say(`${A.miai.best.label}がおすすめ！（${A.miai.src || 'Miai'} ${Math.round(A.miai.best.prob * 100)}%）`);
+    if (A.miai) return say(`${A.miai.best.label}がおすすめ！（${A.miai.src || 'Miai'}${A.miai.diff ? '' : ' ' + advNum(A.miai, A.miai.best, 0)}）`);
     const first = localComment(A).split('\n')[0].replace(/^おすすめ: /, '');
     say(`${first}がおすすめ！`);
   }
@@ -1484,6 +1510,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     // 推奨手: pxr は四人麻雀だけ (三人麻雀では Miai)
     S.assistPxr = $('#assist').value === 'pxr' && NPL === 4;
     S.assistMiai = $('#assist').value === 'miai' || ($('#assist').value === 'pxr' && NPL === 3);
+    S.assistEps = $('#assist').value === 'epsilon';
     S.miai = null;
     const miaiSeats = seats.map((p, s) => s).filter(s => seats[s].type === 'miai' || (s === S.me && S.assistMiai));
     if (miaiSeats.length) {
@@ -1535,7 +1562,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
       } finally { btn.disabled = false; btn.textContent = label; }
     }
     S.eps = null;
-    const epsSeats = seats.map((p, s) => s).filter(s => seats[s].type === 'epsilon');
+    const epsSeats = seats.map((p, s) => s).filter(s => seats[s].type === 'epsilon' || (s === S.me && S.assistEps));
     if (epsSeats.length) {
       const btn = $('#start'), label = btn.textContent;
       btn.disabled = true;
@@ -1550,7 +1577,8 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
           console.error(e);
           if (await loadFailChoice('Epsilon', e) === 'retry') continue;
           seats.forEach(p => { if (p.type === 'epsilon') { p.type = 'cpu2'; p.name = p.name.replace('Epsilon', 'CPU 強め'); } });
-          alertBox('Epsilon を読み込めなかったので、CPU 強めで始めました。');
+          S.assistEps = false;
+          alertBox('Epsilon を読み込めなかったので、' + (seats.some(p => p.name.includes('CPU 強め')) ? 'CPU 強めと' : '') + '簡易エンジンで始めました。');
           break;
         }
       }
@@ -1662,7 +1690,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     const syncNote = () => {
       const three = $('#players').value === '3', opps = ['opp1', 'opp2'].concat(three ? [] : ['opp3']).map(id => $('#' + id).value), as = $('#assist').value;
       const miai = opps.includes('miai') || as === 'miai' || (as === 'pxr' && three), pxr = !three && (opps.includes('pxr') || as === 'pxr');
-      const eps = opps.includes('epsilon');
+      const eps = opps.includes('epsilon') || as === 'epsilon';
       const parts = [miai && 'Miai 約55MB', pxr && 'pxr 約60MB', eps && (three ? 'Epsilon 約19MB' : 'Epsilon 約14MB')].filter(Boolean);
       $('#dl-note').textContent = parts.length ? `最初に AI のデータを読み込みます（${parts.join('・')}）。一度読み込むと端末に保存されるので、2回目からはすぐ始まります（ブラウザのデータを消したときや、空き容量が少ないときは読み込み直しになります）。モバイル回線のときはご注意ください。` : 'この設定では、追加のデータ読み込みはありません。';
     };

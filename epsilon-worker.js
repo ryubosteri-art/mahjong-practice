@@ -28,14 +28,17 @@ async function handle({ data: m }) {
       }
       return reply({ ok: true });
     }
-    if (m.op === 'decide') {
+    if (m.op === 'decide' || m.op === 'advise') {
+      let k, scores;
       if (mode === '3p') {
         const B = EpsilonTokenizer3P.tokenize(m.state, EpsilonModel.PRISM_3P);
         const r = EpsilonModel.forward(P[mode], B, EpsilonModel.PRISM_3P);
-        return reply({ ok: true, k: EpsilonTokenizer3P.playedIndex(m.state, r.chosen) });
+        k = EpsilonTokenizer3P.playedIndex(m.state, r.chosen); scores = r.scores;
+      } else {
+        const r = EpsilonModel.forward(P[mode], EpsilonTokenizer.tokenize(m.state, EpsilonModel.V760));
+        k = r.chosen; scores = r.scores;
       }
-      const B = EpsilonTokenizer.tokenize(m.state, EpsilonModel.V760);
-      return reply({ ok: true, k: EpsilonModel.forward(P[mode], B).chosen });
+      return reply(m.op === 'advise' ? { ok: true, k, scores: Array.from(scores.slice(0, m.state.legal_count)) } : { ok: true, k });
     }
     reply({ ok: false, error: 'unknown op' });
   } catch (e) { reply({ ok: false, error: String(e && e.stack || e) }); }

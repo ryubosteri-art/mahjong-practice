@@ -148,6 +148,39 @@
     }
   }
 
+  // 推奨手 (アシスタント): 合法手ごとの評価点を、画面用の名前つきで返す (同じ見た目の手はまとめる)
+  EpsilonTable.prototype.advise = async function (G, seat, req) {
+    if (this.broken || !this.client.advise) return null;
+    try {
+      const { state, resp } = this.state(G, seat, req);
+      const r = await this.client.advise(state);
+      const MJ = this.MJ, seen = new Map();
+      for (let i = 0; i < state.legal_count; i++) {
+        const v = this.view(MJ, resp[i], req), key = v.label;
+        if (!seen.has(key) || seen.get(key).score < r.scores[i]) seen.set(key, Object.assign({ score: r.scores[i] }, v));
+      }
+      const list = [...seen.values()].sort((a, b) => b.score - a.score);
+      return { list, k: r.k };
+    } catch (e) { this.broken = true; this.onError(e); return null; }
+  };
+  EpsilonTable.prototype.view = function (MJ, r, req) {
+    const N = id => (MJ.isRed(id) ? '赤' : '') + MJ.NAMES[kindOf(id)];
+    switch (r.type) {
+      case 'discard': return { label: '打' + N(r.tile) + (r.riichi ? 'で立直' : ''), d: { kind: kindOf(r.tile), riichi: !!r.riichi }, type: r.riichi ? 'reach' : 'dahai' };
+      case 'tsumo': return { label: 'ツモ和了', type: 'hora' };
+      case 'ron': return { label: 'ロン和了', type: 'hora' };
+      case 'pass': return { label: 'スルー', type: 'none' };
+      case 'pon': return { label: 'ポン', type: 'pon' };
+      case 'kan': return { label: 'カン', type: 'daiminkan' };
+      case 'chi': return { label: 'チー(' + r.combo.map(N).join('') + ')', type: 'chi' };
+      case 'ankan': return { label: '暗槓(' + MJ.NAMES[r.kind] + ')', type: 'ankan' };
+      case 'kakan': return { label: '加槓(' + MJ.NAMES[r.kind] + ')', type: 'kakan' };
+      case 'kita': return { label: '北抜き', type: 'nukidora' };
+      case 'kyuushu': return { label: '九種九牌', type: 'ryukyoku' };
+    }
+    return { label: r.type, type: r.type };
+  };
+
   const api = { EpsilonTable };
   if (typeof module !== 'undefined') module.exports = api; else root.EpsilonBridge = api;
 })(typeof self !== 'undefined' ? self : this);
