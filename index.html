@@ -371,6 +371,8 @@ body.tilt #table{background:#15382a;background-image:none}
 .act-row{display:flex;align-items:center;gap:8px;min-height:40px}
 .act-row .actions{flex:1;min-width:0}
 .autobar{display:flex;gap:5px;flex:none}
+/* 鳴きの確認でボタンが 1 行に収まらないとき (ui.js の fitActions) は、ボタンを横いっぱいに並べ、自動ボタンを下の行の右へ */
+.act-row.wide{flex-wrap:wrap}.act-row.wide .actions{flex:1 1 100%}.act-row.wide .autobar{margin-left:auto}.act-row.wide .act{padding:8px 14px}
 .ab{width:34px;height:34px;border-radius:50%;border:2px solid rgba(255,255,255,.6);background:rgba(255,255,255,.14);color:#fff;opacity:1;
   font-family:var(--f-tile);font-weight:800;font-size:16px;line-height:1;cursor:pointer;padding:0}
 .ab.on{background:#f2c14e;border-color:#f2c14e;color:#3a2a06;opacity:1;box-shadow:0 0 8px rgba(242,193,78,.55)}
@@ -431,7 +433,7 @@ body.tilt #table{background:#15382a;background-image:none}
           <circle cx="60" cy="104" r="9" class="m-dot"/><circle cx="60" cy="104" r="4" class="m-body"/>
         </svg>
       </div>
-      <div class="updated">最終更新 2026/12/21 17:01</div>
+      <div class="updated">最終更新 2026/12/21 17:20</div>
     </header>
     <section id="table" aria-label="卓">
       <div class="idle"><span data-idle="27"></span><span data-idle="28"></span><span data-idle="4" data-red="1"></span><span data-idle="13"></span><span data-idle="22"></span><span data-idle="33"></span><br>対局設定を選んで開始してください</div>
@@ -462,7 +464,7 @@ body.tilt #table{background:#15382a;background-image:none}
     ・<a href="https://github.com/microsoft/onnxruntime" target="_blank" rel="noopener">ONNX Runtime Web</a> (<a href="ort/LICENSE.txt">MIT</a>、© Microsoft)
     ・特徴量計算に <a href="pxr/THIRD-PARTY.txt">yamawake (MIT)・riichienv-core (Apache-2.0) ほか</a>
     <br>立体表示: <a href="https://threejs.org/" target="_blank" rel="noopener">three.js</a> (<a href="vendor/three/LICENSE">MIT</a>)
-    <div class="updated foot">最終更新 2026/12/21 17:01</div>
+    <div class="updated foot">最終更新 2026/12/21 17:20</div>
   </footer>
 </div>
 
@@ -500,14 +502,14 @@ body.tilt #table{background:#15382a;background-image:none}
     <button class="primary" id="start">対局開始</button>
   </div>
 </div>
-<script src="i18n.js?v=6634df98"></script>
-<script>window.APP_VER="6634df98"</script>
-<script src="engine.js?v=6634df98"></script>
-<script src="miai-bridge.js?v=6634df98"></script>
-<script src="pxr-bridge.js?v=6634df98"></script>
-<script src="aidata.js?v=6634df98"></script>
-<script src="paifu.js?v=6634df98"></script>
-<script src="ui.js?v=6634df98"></script>
+<script src="i18n.js?v=a0f57377"></script>
+<script>window.APP_VER="a0f57377"</script>
+<script src="engine.js?v=a0f57377"></script>
+<script src="miai-bridge.js?v=a0f57377"></script>
+<script src="pxr-bridge.js?v=a0f57377"></script>
+<script src="aidata.js?v=a0f57377"></script>
+<script src="paifu.js?v=a0f57377"></script>
+<script src="ui.js?v=a0f57377"></script>
 <!-- Cloudflare Web Analytics (訪問者数。Cookie なし・個人は追跡しない) --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "99e6adf21cb54c878803f9795e4f27e1"}'></script><!-- End Cloudflare Web Analytics -->
 </body>
 </html>

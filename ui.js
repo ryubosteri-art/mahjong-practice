@@ -321,6 +321,15 @@
     const G = S.G; if (!G || !G.h) return;
     S.doraNow = new Set(doraKinds());
     try { renderInner(G); } finally { S.doraNow = null; }
+    fitActions();
+  }
+  // 鳴きの確認でボタンが 1 行に収まらないときだけ、ボタンを横いっぱいに広げて自動ボタンを下の行へ回す
+  function fitActions() {
+    const A = $('#actions'); if (!A) return;
+    const row = A.parentElement; row.classList.remove('wide');
+    if (!A.querySelector('.call-tile')) return;
+    const tops = new Set([...A.querySelectorAll('.act')].map(b => b.offsetTop));
+    if (tops.size > 1) row.classList.add('wide');
   }
   function renderInner(G) {
     const order = [1, 2, 3, 0].slice(0, NP() - 1).concat([0]).map(i => (S.me + i) % NP()).filter((v, i, a) => a.indexOf(v) === i);
