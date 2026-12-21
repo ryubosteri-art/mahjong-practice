@@ -283,29 +283,49 @@
   }
   // 効果音: 打牌は合成した「パチッ」を 3 種類 (毎回少しずつ違う音に)、立直は「シュッ＋強打」、和了は「手牌を倒すパタパタ」。iPhone は画面を触ったときに音を許可する決まりがあるので、そのときに準備する
   const Sfx = {
-    ctx: null, bufs: null, extra: {}, loading: null, i: 0, VOL: 0.35,
-    unlock() {
+    ctx: null, bufs: null, extra: {}, loading: null, extraLoading: null, i: 0, VOL: 0.35, waiting: null, unlocked: false,
+    // 音のファイルは、効果音が ON ならページを開いた時点で読み込んでおく (第一打牌に間に合うように)。
+    // 読み込みと準備はタップ前でもできる。音を出すのだけはタップが必要 (iPhone の決まり)
+    prepare() {
       if (!S.sfx) return;
       try {
         if (!this.ctx) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; this.ctx = new AC(); }
-        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => { });
-        if (!this.loading) this.loading = Promise.all([1, 2, 3].map(n => fetch('sound/discard' + n + '.wav' + (window.APP_VER ? '?v=' + window.APP_VER : '')).then(r => r.arrayBuffer()).then(b => new Promise((ok, ng) => this.ctx.decodeAudioData(b, ok, ng)))))
-          .then(b => { this.bufs = b; }).catch(() => { this.loading = null; });
-        if (!this.extraLoading) this.extraLoading = Promise.all(['riichi', 'win'].map(k => fetch('sound/' + k + '.wav' + (window.APP_VER ? '?v=' + window.APP_VER : '')).then(r => r.arrayBuffer()).then(b => new Promise((ok, ng) => this.ctx.decodeAudioData(b, ok, ng))).then(buf => { this.extra[k] = buf; }))).catch(() => { this.extraLoading = null; });
+        const get = name => fetch('sound/' + name + '.wav' + (window.APP_VER ? '?v=' + window.APP_VER : '')).then(r => r.arrayBuffer()).then(b => new Promise((ok, ng) => this.ctx.decodeAudioData(b, ok, ng)));
+        if (!this.loading) this.loading = Promise.all([1, 2, 3].map(n => get('discard' + n))).then(b => { this.bufs = b; this.flush(); }).catch(() => { this.loading = null; });
+        if (!this.extraLoading) this.extraLoading = Promise.all(['riichi', 'win'].map(k => get(k).then(buf => { this.extra[k] = buf; }))).catch(() => { this.extraLoading = null; });
       } catch (e) { }
     },
+    // 止まっていたら動かし直す。iPhone はほかのアプリに切り替えると「中断 (interrupted)」になるので、それも含めて戻す
+    wake(gesture) {
+      if (!S.sfx) return;
+      this.prepare();
+      const c = this.ctx; if (!c) return;
+      try {
+        if (c.state !== 'running') c.resume().catch(() => { });
+        // タップの中で無音を 1 回鳴らすと、iPhone で音が出せる状態になる
+        if (gesture && !this.unlocked) { const b = c.createBuffer(1, 1, 22050), src = c.createBufferSource(); src.buffer = b; src.connect(c.destination); src.start(); this.unlocked = true; }
+      } catch (e) { }
+    },
+    // 準備が間に合わなかった音は、1 秒以内に準備できたらその場で鳴らす
+    flush() { const w = this.waiting; this.waiting = null; if (w && performance.now() - w.t < 1000) this.play(w.kind); },
     play(kind) {
-      if (!S.sfx || !this.ctx || !this.bufs) return;
+      if (!S.sfx) return;
+      if (!this.ctx || !this.bufs) { this.prepare(); this.waiting = { kind, t: performance.now() }; return; }
       const buf = kind && this.extra[kind] || this.bufs[this.i++ % this.bufs.length];
       try {
-        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => { });
+        if (this.ctx.state !== 'running') this.ctx.resume().catch(() => { });
         const src = this.ctx.createBufferSource(), g = this.ctx.createGain();
         src.buffer = buf; g.gain.value = this.VOL;
         src.connect(g); g.connect(this.ctx.destination); src.start();
       } catch (e) { }
     },
   };
-  addEventListener('pointerdown', () => Sfx.unlock(), { capture: true });
+  for (const ev of ['pointerdown', 'touchend', 'keydown']) addEventListener(ev, () => Sfx.wake(true), { capture: true });
+  // ページに戻ってきたとき (アプリの切り替え・タブの切り替え・戻るボタン) にも動かし直す
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) Sfx.wake(false); });
+  addEventListener('pageshow', () => Sfx.wake(false));
+  addEventListener('focus', () => Sfx.wake(false));
+  Sfx.prepare();
   function use3d() { return !!(S.tilt && window.Table3D && window.Table3D.ok); }
   // 3D 用のファイル (three.js) は、立体表示をオンにしたときだけ読み込む
   function load3d() {
@@ -1578,7 +1598,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     $('#start').onclick = start;
     $('#ask').onclick = () => coach('advice');
     $('#reveal').onchange = e => { S.reveal = e.target.checked; saveSettings(); render(); };
-    $('#sfx').checked = !!S.sfx; $('#sfx').onchange = e => { S.sfx = e.target.checked; saveSettings(); if (S.sfx) { Sfx.unlock(); setTimeout(() => Sfx.play(), 300); } };
+    $('#sfx').checked = !!S.sfx; $('#sfx').onchange = e => { S.sfx = e.target.checked; saveSettings(); if (S.sfx) { Sfx.wake(true); setTimeout(() => Sfx.play(), 300); } };
     $('#tilt').checked = !!S.tilt; document.body.classList.toggle('tilt', !!S.tilt); if (S.tilt) load3d();
     $('#tilt').onchange = e => { S.tilt = e.target.checked; document.body.classList.toggle('tilt', S.tilt); if (S.tilt) load3d(); saveSettings(); fitTable(); S.boardInner = null; render(); };
     addEventListener('table3d-ready', () => { S.boardInner = null; if (S.G) render(); });
