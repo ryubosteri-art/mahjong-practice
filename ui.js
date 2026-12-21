@@ -879,15 +879,21 @@
     render();
     if (shouldAutoAsk(S.analysis)) coach('advice');
     else if (!S.sampleOK && !useMiai && !usePxr) engineNote(S.analysis, o);
-    if (useMiai || usePxr) say('考え中…'); else sayAdvice(S.analysis);
+    if ((useMiai || usePxr) && adviceOn(S.analysis)) say('考え中…'); else sayAdvice(S.analysis);
   }
   // Claudeなしのときは、エンジンのおすすめを相談欄に流す
+  // おすすめを出すか (毎打牌 / 重要な場面のみ / 出さない)
+  function adviceOn(A) {
+    if (S.freq === 'manual') return false;
+    if (S.freq === 'key') return A.type === 'call' || A.tenpai.length > 0 || A.threats.length > 0 || A.sh <= 1;
+    return true;
+  }
   function engineNote(A, o) {
-    if (S.freq === 'manual') return;
-    const key = A.type === 'call' || A.tenpai.length > 0 || A.threats.length > 0 || A.sh <= 1;
-    if (S.freq === 'key' && !key) return;
+    if (!adviceOn(A)) return;
     msgAdd('a', localComment(A), adviceTask(A, o).meta);
   }
+  // 「出さない」のときはアシスタント欄の中身をしまう (おすすめ表示の選択欄だけ残す)
+  function syncCoach() { $('.coach').classList.toggle('off', S.freq === 'manual'); }
 
   // ---------- 成績 (このブラウザの中だけに保存) ----------
   const Stats = {
@@ -1361,7 +1367,8 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     b.textContent = text; b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
   }
   function sayAdvice(A) {
-    if (!S.hint) return say('じっくり考えてね');
+    // おすすめを出さない設定・場面では、マスコットもおすすめを言わない
+    if (!S.hint || !A || !adviceOn(A)) return say('じっくり考えてね');
     if (A.miai) return say(`${A.miai.best.label}がおすすめ！（${A.miai.src || 'Miai'} ${Math.round(A.miai.best.prob * 100)}%）`);
     const first = localComment(A).split('\n')[0].replace(/^おすすめ: /, '');
     say(`${first}がおすすめ！`);
@@ -1383,7 +1390,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     const NPL = +$('#players').value === 3 ? 3 : 4;
     const types = ['opp1', 'opp2', 'opp3'].slice(0, NPL - 1).map(id => $('#' + id).value).map(t => NPL === 3 && t === 'pxr' ? 'miai' : t);
     S.setup = { opp1: $('#opp1').value, opp2: $('#opp2').value, opp3: $('#opp3').value, assist: $('#assist').value, length: $('#length').value };
-    S.freq = $('#freq').value; $('#freq2').value = S.freq; S.tier = $('#tier').value; S.oppTier = $('#oppTier').value; S.rule = $('#rule').value; S.players = +$('#players').value === 3 ? 3 : 4; saveSettings();
+    S.freq = $('#freq').value; $('#freq2').value = S.freq; syncCoach(); S.tier = $('#tier').value; S.oppTier = $('#oppTier').value; S.rule = $('#rule').value; S.players = +$('#players').value === 3 ? 3 : 4; saveSettings();
     S.me = Math.floor(Math.random() * NPL);
     const seats = [];
     let oi = 0, cnt = {};
@@ -1554,7 +1561,8 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     $('#speed').onchange = e => { S.speedLv = +e.target.value; $('#speed-lab').textContent = speedName(S.speedLv); saveSettings(); };
     $('#hint').onchange = e => { S.hint = e.target.checked; saveSettings(); render(); };
     $('#freq2').value = S.freq;
-    $('#freq2').onchange = e => { S.freq = e.target.value; saveSettings(); };
+    $('#freq2').onchange = e => { S.freq = e.target.value; $('#freq').value = S.freq; saveSettings(); syncCoach(); if (S.analysis && S.pending) sayAdvice(S.analysis); };
+    syncCoach();
     $('#chat-form').addEventListener('submit', e => { e.preventDefault(); const q = $('#chat-in').value.trim(); if (q) { $('#chat-in').value = ''; coach('question', q); } });
     document.querySelectorAll('.chipq').forEach(b => b.onclick = () => coach('question', b.textContent));
     initClaude();
