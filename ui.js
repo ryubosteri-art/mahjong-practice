@@ -1198,6 +1198,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
       S.reserve = null; S.handOrder = null;
       if (S.handsSeen++) $('#chat-log').innerHTML = ''; // 1局ごとにアドバイス欄をクリーンアップ(初回は開始メモを残す)
       S.log = []; addLog(`${G.roundName()} ${G.honba}本場 開始 ・ 親: ${G.players[G.dealer].name}`, 'head');
+      if (S.aiFrom) { addLog('AI データの読み込み元: ' + S.aiFrom); S.aiFrom = null; }
       S.analysis = null; $('#engine').innerHTML = engineHTML(null);
       const rk = G.ranking().indexOf(S.me) + 1;
       postEvent(`${G.roundName()} ${G.honba}本場 開始 ・ あなたは${WIND(G.seatWind(S.me))}家 ${G.players[S.me].score}点 (${rk}位)`);
@@ -1405,7 +1406,9 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
           await MiaiWorker.reset();
           const t = new MB.MiaiTable(MJ, MiaiWorker.backend(), miaiSeats, { bot: 'B', onError: e => { console.warn(e); addLog('Miai でエラーが起きたので、この局は CPU 強めで代打ちします', 'warn'); } });
           await t.init(+$('#length').value === 1);
-          S.miai = t; break;
+          S.miai = t;
+          if (window.AIData) { const src = [...new Set(Object.values(AIData.from))]; S.aiFrom = src.map(x => ({ cache: '端末に保存済み', cdn: 'Cloudflare', site: 'GitHub' })[x]).join('・'); }
+          break;
         } catch (e) {
           console.error(e); MiaiWorker.hardReset();
           if (await loadFailChoice('Miai', e) === 'retry') continue;

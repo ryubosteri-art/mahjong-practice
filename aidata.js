@@ -5,8 +5,9 @@
 (function (root) {
   'use strict';
   const CACHE = 'mj-ai-v1';            // 中身を差し替えるときは数字を上げる (古いものは画面側で消す)
-  const CDN = '';                      // 例: 'https://mahjong-practice-data.xxx.workers.dev/' (空なら使わない)
+  const CDN = 'https://old-sky-e403.ryubosteri.workers.dev/'; // Cloudflare (Workers の静的ファイル置き場)。空なら使わない
   let index = null, cdnBroken = false;
+  const from = {}; // どこから読んだか (確認用): cache / cdn / site
   const base = new URL('./', root.location.href).href;
   async function list() {
     if (!index) index = fetch(CDN + 'files.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error('files.json ' + r.status); return r.json(); });
@@ -38,12 +39,12 @@
   async function aiFetch(url) {
     const key = url.split('?')[0], rel = key.startsWith(base) ? key.slice(base.length) : null;
     let c = null;
-    try { if (root.caches) { c = await caches.open(CACHE); const hit = await c.match(key); if (hit) return hit; } } catch (e) { c = null; }
+    try { if (root.caches) { c = await caches.open(CACHE); const hit = await c.match(key); if (hit) { from[key] = 'cache'; return hit; } } } catch (e) { c = null; }
     let res = null;
     if (CDN && rel && !cdnBroken) { try { res = await fromCdn(rel); } catch (e) { cdnBroken = true; res = null; } }
-    if (!res) res = await fetch(url);
+    if (res) from[key] = 'cdn'; else { res = await fetch(url); from[key] = 'site'; }
     if (res.ok && c) c.put(key, res.clone()).catch(() => { });
     return res;
   }
-  root.AIData = { fetch: aiFetch, CACHE, get cdn() { return CDN && !cdnBroken ? CDN : ''; } };
+  root.AIData = { fetch: aiFetch, CACHE, from, get cdn() { return CDN && !cdnBroken ? CDN : ''; } };
 })(typeof self !== 'undefined' ? self : this);
