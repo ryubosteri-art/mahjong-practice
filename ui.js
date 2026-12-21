@@ -607,7 +607,7 @@
       const per = A.threats.map(t => `${A.threats.length > 1 ? RELNAME[rel(t)] + ': ' : ''}${esc(MJ.dangerReason(G, S.me, a.k, t))}`);
       return `<li>${kindHTML(a.k, 'sm')} <span class="dg d${a.d === 0 ? 0 : a.d <= 2 ? 1 : a.d <= 4 ? 2 : a.d <= 7 ? 3 : 4}">${MJ.dangerLabel(a.d)}</span> ${per.join('<br>')}</li>`;
     }).join('');
-    return `<details class="dgwhy"><summary>なぜ危険？</summary><ul>${items}</ul><div class="muted">スジ・字牌の枚数による目安です。シャンポン・カンチャン・単騎待ちには当たることがあります</div></details>`;
+    return `<details class="dgwhy"><summary>なぜ危険？</summary><ul>${items}</ul><div class="muted">スジ・壁・字牌の枚数による目安です。シャンポン・カンチャン・単騎待ちには当たることがあります</div></details>`;
   }
   const cpuCallTxt = c => c.type === 'pass' ? 'スルー' : ({ ron: 'ロン', pon: 'ポン', chi: 'チー', kan: 'カン' }[c.type]);
 

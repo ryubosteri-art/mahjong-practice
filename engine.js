@@ -659,15 +659,24 @@ const MJ = (function () {
       const yh = k >= 31 || k === G.seatWind(target) || k === G.roundWind();
       return rem === 2 ? (yh ? 3 : 2) : (yh ? 5 : 3.5);
     }
-    const n = k % 9, b = k - n, inR = x => T.discKinds.has(b + x);
-    if (n === 0) return inR(3) ? 1.5 : 4;
-    if (n === 8) return inR(5) ? 1.5 : 4;
-    if (n === 1) return inR(4) ? 3 : 6;
-    if (n === 7) return inR(4) ? 3 : 6;
-    if (n === 2) return inR(5) ? 3.5 : 8;
-    if (n === 6) return inR(3) ? 3.5 : 8;
-    const a = inR(n - 3), c = inR(n + 3);
-    return a && c ? 3.5 : (a || c) ? 7 : 11;
+    const sd = sidesOf(G, viewer, k, target), n = k % 9;
+    const cov = sd.reduce((x, d) => x + (d.st === 'suji' || d.st === 'nc' ? 1 : d.st === 'oc' ? 0.5 : 0), 0);
+    if (n === 0 || n === 8) return 4 - 2.5 * cov;
+    if (n === 1 || n === 7) return 6 - 3 * cov;
+    if (n === 2 || n === 6) return 8 - 4.5 * cov;
+    return cov >= 2 ? 3.5 : 11 - 4 * cov;
+  }
+  // 数牌 k への両面待ちの「側」ごとの状態: suji=スジ / nc=ノーチャンス(壁) / oc=ワンチャンス / open=無スジ
+  function sidesOf(G, viewer, k, target) {
+    const T = G.h.P[target], vis = G.visible(viewer), n = k % 9, b = k - n, out = [];
+    const side = (s, t1, t2) => {
+      if (s < 0 || s > 8) return;
+      const w = vis[b + t1] >= vis[b + t2] ? b + t1 : b + t2;
+      out.push({ suji: b + s, wall: w, st: T.discKinds.has(b + s) ? 'suji' : vis[w] >= 4 ? 'nc' : vis[w] === 3 ? 'oc' : 'open' });
+    };
+    if (n >= 3) side(n - 3, n - 2, n - 1);
+    if (n <= 5) side(n + 3, n + 1, n + 2);
+    return out;
   }
   // danger() と同じ判定で、理由を文章にする
   function dangerReason(G, viewer, k, target) {
@@ -679,20 +688,22 @@ const MJ = (function () {
       const yh = k >= 31 || k === G.seatWind(target) || k === G.roundWind();
       if (rem <= 0) return '4枚とも見えていて当たらない';
       if (rem === 1) return '残り1枚。単騎待ちでしか当たらない';
-      return `まだ${rem}枚見えていない${yh ? '役牌' : '字牌'}。単騎${rem >= 2 ? '・シャンポン' : ''}待ちに当たる`;
+      return `まだ${rem}枚見えていない${yh ? '役牌' : '字牌'}。単騎・シャンポン待ちに当たる`;
     }
-    const n = k % 9, b = k - n, inR = x => T.discKinds.has(b + x);
-    const suji = (x, kind) => inR(x) ? `スジ（${N(b + x)}が切られている）` : `無スジ${kind}（${N(b + x)}が切られていない）`;
-    if (n === 0) return suji(3, 'の端牌');
-    if (n === 8) return suji(5, 'の端牌');
-    if (n === 1) return suji(4, '');
-    if (n === 7) return suji(4, '');
-    if (n === 2) return suji(5, '');
-    if (n === 6) return suji(3, '');
-    const a = inR(n - 3), c = inR(n + 3), lo = N(b + n - 3), hi = N(b + n + 3);
-    if (a && c) return `両スジ（${lo}・${hi}が切られている）`;
-    if (a || c) return `片スジ（${a ? lo : hi}は切られているが、${a ? hi : lo}は切られていない）`;
-    return `無スジの真ん中の牌（${lo}・${hi}がどちらも切られていない）`;
+    const sd = sidesOf(G, viewer, k, target), n = k % 9;
+    const NM = { suji: 'スジ', nc: 'ノーチャンス', oc: 'ワンチャンス', open: '無スジ' };
+    const why = d => d.st === 'suji' ? `${N(d.suji)}が切られている` : d.st === 'nc' ? `${N(d.wall)}が4枚見えていて壁になっている` : d.st === 'oc' ? `${N(d.wall)}が3枚見えている` : `${N(d.suji)}が切られていない`;
+    let head;
+    if (sd.length === 1) head = NM[sd[0].st] + (sd[0].st === 'open' && (n === 0 || n === 8) ? 'の端牌' : '');
+    else {
+      const [x, y] = sd.map(d => d.st);
+      if (x === y) head = { suji: '両スジ', nc: 'ノーチャンス', oc: 'ワンチャンス', open: '無スジの真ん中の牌' }[x];
+      else if ((x === 'suji' && y === 'open') || (y === 'suji' && x === 'open')) head = '片スジ';
+      else if (x === 'open' || y === 'open') head = '片' + { suji: 'スジ', nc: '側ノーチャンス', oc: '側ワンチャンス' }[x === 'open' ? y : x];
+      else head = `${NM[x]}＋${NM[y]}`;
+    }
+    const tail = sd.every(d => d.st === 'open') && sd.length === 2 ? `${N(sd[0].suji)}・${N(sd[1].suji)}がどちらも切られていない` : sd.map(why).join('、');
+    return `${head}（${tail}）`;
   }
   function threatsOf(G, seat) { return G.seats().filter(s => s !== seat && G.h.P[s].riichi); }
   function maxDanger(G, seat, k, threats) { let m = 0; for (const t of threats) m = Math.max(m, danger(G, seat, k, t)); return m; }
