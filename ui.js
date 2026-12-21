@@ -1514,7 +1514,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     S.assistPxr = v === 'pxr'; S.assistEps = v === 'epsilon'; S.assistMiai = v === 'miai';
     if (S.pxr && v === 'pxr') S.pxr.broken = false;
     if (S.eps && v === 'epsilon') S.eps.broken = false;
-    $('#assist').value = v; if (S.setup) S.setup.assist = v; saveSettings();
+    // 対局中の切り替えは、その対局だけ (対局設定の「推奨手」は変えない)
     if (S.pending && S.pending.seat === S.me) startAdvice();
   }
   // 切り替えた AI が使えなかったとき (読み込み失敗・端末のメモリ不足など): 元の AI に戻して、そのことを知らせる
@@ -1523,7 +1523,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     let back = S.prevAssist && S.prevAssist !== (name === 'pxr' ? 'pxr' : 'epsilon') ? S.prevAssist : 'engine';
     if (back === 'miai' && !miaiOK) back = 'engine';
     S.assistPxr = back === 'pxr'; S.assistEps = back === 'epsilon'; S.assistMiai = back === 'miai';
-    $('#assist').value = back; if (S.setup) S.setup.assist = back; saveSettings(); syncAssist2();
+    syncAssist2();
     S.assistNote = `${name} を読み込めなかったので、推奨手を${{ miai: 'Miai', pxr: 'pxr', epsilon: 'Epsilon', engine: '簡易エンジン' }[back]}に戻しました（通信が不安定だったり、端末のメモリが足りなかったりすると起きます）`;
     addLog(S.assistNote, 'warn');
     if (S.pending && S.pending.seat === S.me) startAdvice();
