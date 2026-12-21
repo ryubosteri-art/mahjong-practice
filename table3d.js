@@ -5,6 +5,7 @@ import { RoundedBoxGeometry } from './vendor/three/RoundedBoxGeometry.js';
 
 const W = 1, L = 1.36, TW = 0.5, TB = 0.26, T = TW + TB; // 牌の幅・長さ・白の厚み・背の厚み
 const GAP = 0.04;
+const TR = s => (window.I18N ? window.I18N.t(s) : s); // 言語の切り替え (i18n.js)
 const C = 7.4;                // 中央の箱の一辺
 const BACK = 0xd08a3a;        // 牌の背の色
 const FELT = 0x2a6a46;        // 卓の色
@@ -137,17 +138,17 @@ function paintPanel(st) {
   g.fillStyle = grd; roundRect(g, 0, 0, S, S, 28); g.fill();
   g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 3; roundRect(g, 10, 10, S - 20, S - 20, 22); g.stroke();
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillStyle = '#eef3ff'; g.font = '800 64px "Noto Serif JP", serif'; g.fillText(st.round, S / 2, S / 2 - 100);
-  g.fillStyle = '#a9b7d0'; g.font = '600 26px sans-serif'; g.fillText(`${st.honba}本場 ・ 供託${st.kyotaku}`, S / 2, S / 2 - 52);
+  g.fillStyle = '#eef3ff'; g.font = '800 64px "Noto Serif JP", serif'; g.fillText(TR(st.round), S / 2, S / 2 - 100);
+  g.fillStyle = '#a9b7d0'; g.font = '600 26px sans-serif'; g.fillText(TR(`${st.honba}本場 ・ 供託${st.kyotaku}`), S / 2, S / 2 - 52);
   g.fillStyle = 'rgba(0,0,0,.28)'; roundRect(g, S / 2 - 150, S / 2 - 34, 300, 128, 14); g.fill();
-  g.fillStyle = '#d7e2f5'; g.font = '700 30px sans-serif'; g.fillText(`残り ${st.wall}`, S / 2, S / 2 + 128);
+  g.fillStyle = '#d7e2f5'; g.font = '700 30px sans-serif'; g.fillText(TR(`残り ${st.wall}`), S / 2, S / 2 + 128);
   // 各家の風と点数 (それぞれの家の方を向けて書く)
   st.seats.forEach(s => {
     g.save(); g.translate(S / 2, S / 2); g.rotate(-s.r * Math.PI / 2);
     const y = S / 2 - 52;
     if (s.turn) { g.fillStyle = '#f2c14e'; roundRect(g, -150, y - 26, 300, 52, 12); g.fill(); }
     g.fillStyle = s.turn ? '#2b2410' : (s.wind === '東' ? '#ff8c7a' : '#cfd9ea');
-    g.font = '800 34px "Noto Serif JP", serif'; g.fillText(s.wind, -105, y + 2);
+    g.font = '800 34px "Noto Serif JP", serif'; g.fillText(TR(s.wind), -105, y + 2);
     g.fillStyle = s.turn ? '#2b2410' : '#ffffff'; g.font = '700 34px sans-serif'; g.fillText(s.score.toLocaleString(), 30, y + 2);
     g.restore();
   });
