@@ -33,10 +33,24 @@ function loadFace(name) {
     tex.needsUpdate = true; draw();
   };
   paint(null);
-  const img = new Image(); img.onload = () => paint(img); img.src = 'tiles/' + name + '.svg';
+  // 絵柄の読み込みに失敗したら (通信が一瞬切れた・端末が重いなど)、少し待って読み直す。
+  // 読み直さないと、その種類の牌はずっと白いままになる
+  let tries = 0;
+  const load = () => {
+    const img = new Image();
+    img.onload = () => { faceFail.delete(name); paint(img); };
+    img.onerror = () => { faceFail.set(name, load); if (++tries <= 6) setTimeout(load, 500 * 2 ** Math.min(tries, 5)); };
+    img.src = 'tiles/' + name + '.svg' + (tries ? '?r=' + tries : '');
+  };
+  load();
   faceTex.set(name, tex);
   return tex;
 }
+// まだ読めていない絵柄は、画面に戻ってきたときや通信が戻ったときにも読み直す
+const faceFail = new Map();
+const retryFaces = () => { for (const f of [...faceFail.values()]) f(); };
+addEventListener('online', retryFaces);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) retryFaces(); });
 // ---- ドラのキラキラ ----
 let doraSet = new Set(), sparkles = [], anim = 0, rimMat = null;
 const doraMat = new Map();
