@@ -189,6 +189,14 @@
     return `<span class="t fi${suit}${red ? ' red' : ''}${dora} ${cls}" ${attrs} title="${MJ.tileName(id)}"><img class="fimg" src="tiles/${tileFile(k, red)}.svg" alt="${MJ.tileName(id)}" draggable="false"></span>`;
   }
   window.__tileHTML = tileHTML;
+  // 牌の絵柄 (tiles/*.svg) の読み込みに失敗したら、少し待って読み直す (読み直さないと白い牌のままになる)
+  document.addEventListener('error', e => {
+    const img = e.target;
+    if (!(img instanceof HTMLImageElement) || !img.classList.contains('fimg')) return;
+    const n = (+img.dataset.retry || 0) + 1; if (n > 6) return;
+    img.dataset.retry = n;
+    setTimeout(() => { if (img.isConnected) img.src = img.src.split('?')[0] + '?r=' + n; }, 500 * 2 ** Math.min(n, 5));
+  }, true);
   const kindHTML = (k, cls = '') => tileHTML(k * 4 + 3, cls);
   const kindsText = ks => ks.map(k => MJ.NAMES[k]).join(' ');
 
