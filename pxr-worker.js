@@ -5,12 +5,27 @@ ort.env.wasm.numThreads = 1;
 ort.env.wasm.wasmPaths = new URL('ort/', location.href).href;
 let core = null;
 
+// AI のデータは端末の Cache Storage に保存して、2回目からはそこから読む (名前は ui.js の AI_CACHE と同じ)
+const AI_CACHE = 'mj-ai-v1';
+async function aiFetch(url) {
+  const key = url.split('?')[0];
+  try {
+    if (self.caches) {
+      const c = await caches.open(AI_CACHE), hit = await c.match(key);
+      if (hit) return hit;
+      const res = await fetch(url);
+      if (res.ok) c.put(key, res.clone()).catch(() => { });
+      return res;
+    }
+  } catch (e) { }
+  return fetch(url);
+}
 async function fetchAll(files, onProgress) {
   // まとめて読み込み、全体の進み具合を返す
   const got = {}, done = {}, total = {};
   const tick = () => { const t = Object.values(total).reduce((a, b) => a + b, 0) || 1; onProgress(Object.values(done).reduce((a, b) => a + b, 0) / t); };
   await Promise.all(Object.entries(files).map(async ([k, url]) => {
-    const res = await fetch(url);
+    const res = await aiFetch(url);
     if (!res.ok) throw new Error(url + ' を読み込めません (' + res.status + ')');
     total[k] = +res.headers.get('content-length') || 1e6; done[k] = 0;
     if (!res.body) { got[k] = new Uint8Array(await res.arrayBuffer()); done[k] = total[k]; tick(); return; }

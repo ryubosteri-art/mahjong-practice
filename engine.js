@@ -299,6 +299,8 @@ const MJ = (function () {
       else { this.honba++; renchan = true; }
       const sc = this.players.map(p => p.score);
       if (sc.some(v => v < 0)) { this.over = true; return; }
+      // 途中流局はすべて連荘で続行 (オーラスの自動終了=和了止め・聴牌止めは、和了と聴牌のときだけ)
+      if (r.type === 'abort') return;
       if (prev >= this.lastRound) {
         if (renchan) { const d = this.dealer; if (sc[d] >= this.target && this.ranking()[0] === d) this.over = true; }
         else if (Math.max(...sc) >= this.target || this.round > this.lastRound + this.n) this.over = true;
@@ -382,6 +384,10 @@ const MJ = (function () {
           await this.emit('kan', { seat: cur, type: resp.type, kind: k });
           if (addId != null) {
             const res = await this.askCalls(cur, addId, { chankan: true, houtei: false });
+            if (res.rons.length) return await this.win(res.rons, false, cur);
+          } else if (this.rule === 'majsoul') {
+            // 雀魂: 国士無双の聴牌なら、他家の暗槓にもロンできる (天鳳はできない)
+            const res = await this.askCalls(cur, P.melds[P.melds.length - 1].tiles[0], { chankan: true, ankan: true, houtei: false });
             if (res.rons.length) return await this.win(res.rons, false, cur);
           }
           if (resp.type === 'ankan') h.doraCount++; else h.pendingDora++;
@@ -525,11 +531,13 @@ const MJ = (function () {
       const h = this.h, k = tile >> 2, list = [];
       for (let i = 1; i < this.n; i++) {
         const s = (from + i) % this.n, P = h.P[s];
-        const o = { seat: s, tile, from, ron: null, pon: false, kan: false, chi: [], inWait: false, chankan: !!ctx.chankan, kita: !!ctx.kita };
+        const o = { seat: s, tile, from, ron: null, pon: false, kan: false, chi: [], inWait: false, chankan: !!ctx.chankan, ankan: !!ctx.ankan, kita: !!ctx.kita };
         const w = this.waits(s);
         if (w.includes(k)) {
           o.inWait = true;
           if (!this.isFuriten(s, w)) o.ron = scoreHand(Object.assign(this.winCtx(s), { closed: P.hand.concat(tile), winTile: tile, tsumo: false, houtei: ctx.houtei, chankan: ctx.chankan }));
+          // 暗槓へのロンは国士無双だけ
+          if (ctx.ankan && !(o.ron && o.ron.yakuman.some(y => y.name.startsWith('国士無双')))) { o.ron = null; o.inWait = false; }
         }
         if (!ctx.chankan && !ctx.kita && h.wall.length > 0 && !P.riichi) {
           const c = counts(P.hand);

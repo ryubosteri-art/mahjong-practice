@@ -9,6 +9,21 @@
   const TYPE_LABEL = { human: 'あなた', cpu: 'CPU 標準', cpu2: 'CPU 強め', claude: 'Claude', miai: 'Miai', pxr: 'pxr' };
 
   // ---------- Miai (Web Worker で推論) ----------
+  const AI_CACHE = 'mj-ai-v1';
+  // AI のデータを取ってくる。保存済みならそれを使い、無ければダウンロードして保存する
+  async function aiFetch(url) {
+    const key = url.split('?')[0];
+    try {
+      if (window.caches) {
+        const c = await caches.open(AI_CACHE), hit = await c.match(key);
+        if (hit) return hit;
+        const res = await fetch(url);
+        if (res.ok) c.put(key, res.clone()).catch(() => { });
+        return res;
+      }
+    } catch (e) { }
+    return fetch(url);
+  }
   // Miai を動かす Web Worker の集まり。席ごとに別のワーカーに割り振って並列に考えさせる
   const MiaiWorker = {
     ws: [], n: 0, wait: {}, bytes: null, next: 0,
@@ -20,7 +35,7 @@
       return new Promise((res, rej) => { const id = ++this.n; this.wait[id] = { res, rej }; w.postMessage(Object.assign({ id }, msg)); });
     },
     async fetchBytes(url, onProgress) {
-      const res = await fetch(url);
+      const res = await aiFetch(url);
       if (!res.ok) throw new Error(url + ' を読み込めません (' + res.status + ')');
       const total = +res.headers.get('content-length') || 0;
       if (!res.body || !total) return new Uint8Array(await res.arrayBuffer());
@@ -116,8 +131,12 @@
     sample: null, sampleOK: false, adviceCtl: null, adviceKey: '',
     resultWait: null, convo: [], speedLv: 3, log: [], analysis: null, riichiMode: false, chiPick: false, kanPick: false
   };
-  try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint, speedLv: sv.speedLv || S.speedLv, tilt: sv.tilt !== false, players: sv.players === 3 ? 3 : 4, auto: Object.assign({}, S.auto, sv.auto || {}, { tsumogiri: false }, sv.auto && sv.auto.nocall == null && sv.auto.call === false ? { nocall: true } : {}), rule: sv.rule === 'tenhou' ? 'tenhou' : 'majsoul' }); } catch (e) { }
-  const saveSettings = () => { try { localStorage.setItem('mj-settings', JSON.stringify({ freq: S.freq, tier: S.tier, hint: S.hint, speedLv: S.speedLv, tilt: S.tilt, players: S.players, auto: S.auto, rule: S.rule })); } catch (e) { } };
+  // AI のデータ (Miai/pxr のモデルなど) は端末の Cache Storage に保存して、2回目からはそこから読む。
+  // 中身を差し替えるときは AI_CACHE の名前の数字を上げる (古いものは自動で消す)
+  try { if (window.caches) caches.keys().then(ks => ks.filter(k => k.startsWith('mj-ai-') && k !== AI_CACHE).forEach(k => caches.delete(k))).catch(() => { }); } catch (e) { }
+  let S_setup0 = null;
+  try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); S_setup0 = sv.setup || null; if (sv.reveal) S.reveal = true; Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint, speedLv: sv.speedLv || S.speedLv, tilt: sv.tilt !== false, players: sv.players === 3 ? 3 : 4, auto: Object.assign({}, S.auto, sv.auto || {}, { tsumogiri: false }, sv.auto && sv.auto.nocall == null && sv.auto.call === false ? { nocall: true } : {}), rule: sv.rule === 'tenhou' ? 'tenhou' : 'majsoul' }); } catch (e) { }
+  const saveSettings = () => { try { localStorage.setItem('mj-settings', JSON.stringify({ freq: S.freq, tier: S.tier, hint: S.hint, speedLv: S.speedLv, tilt: S.tilt, players: S.players, auto: S.auto, rule: S.rule, setup: S.setup || S_setup0, reveal: !!S.reveal })); } catch (e) { } };
 
   // ---------- 牌 ----------
   // 筒子・索子は SVG で絵柄を描く (viewBox 30x40)
@@ -992,6 +1011,8 @@
     const p = S.G.players[seat];
     if (p.type === 'human') return humanDecide(seat, req);
     if (p.type === 'claude' && S.sampleOK && req.type === 'turn') { await sleep(waitOf(S.speedLv)); return claudeTurn(seat, req); }
+    // 暗槓への国士無双ロン (雀魂ルール): AI 側は迷わずロン (AI の学習データにほとんど無い場面のため)
+    if (req.type === 'call' && req.opts.ankan) return req.opts.ron ? { type: 'ron' } : { type: 'pass' };
     // 打牌のテンポをそろえる: 手番が来てから「目標時間」になるまで待つ(考えがそれより長ければ待たない)
     const t0 = performance.now();
     let r = null;
@@ -1272,6 +1293,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
   async function start() {
     const NPL = +$('#players').value === 3 ? 3 : 4;
     const types = ['opp1', 'opp2', 'opp3'].slice(0, NPL - 1).map(id => $('#' + id).value).map(t => NPL === 3 && t === 'pxr' ? 'miai' : t);
+    S.setup = { opp1: $('#opp1').value, opp2: $('#opp2').value, opp3: $('#opp3').value, assist: $('#assist').value, length: $('#length').value };
     S.freq = $('#freq').value; $('#freq2').value = S.freq; S.tier = $('#tier').value; S.oppTier = $('#oppTier').value; S.rule = $('#rule').value; S.players = +$('#players').value === 3 ? 3 : 4; saveSettings();
     S.me = Math.floor(Math.random() * NPL);
     const seats = [];
@@ -1406,7 +1428,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     $('#freq').value = S.freq; $('#tier').value = S.tier; $('#hint').checked = S.hint;
     $('#start').onclick = start;
     $('#ask').onclick = () => coach('advice');
-    $('#reveal').onchange = e => { S.reveal = e.target.checked; render(); };
+    $('#reveal').onchange = e => { S.reveal = e.target.checked; saveSettings(); render(); };
     $('#tilt').checked = !!S.tilt; document.body.classList.toggle('tilt', !!S.tilt); if (S.tilt) load3d();
     $('#tilt').onchange = e => { S.tilt = e.target.checked; document.body.classList.toggle('tilt', S.tilt); if (S.tilt) load3d(); saveSettings(); fitTable(); S.boardInner = null; render(); };
     addEventListener('table3d-ready', () => { S.boardInner = null; if (S.G) render(); });
@@ -1419,7 +1441,19 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
       $('#opp3row').hidden = three; $('#sanma-note').hidden = !three;
       ['opp1', 'opp2'].forEach(id => { const sel = $('#' + id), o = sel.querySelector('option[value="pxr"]'); o.disabled = three; if (three && sel.value === 'pxr') sel.value = 'miai'; });
     };
-    $('#players').value = String(S.players || 4); $('#players').onchange = syncPlayers; syncPlayers();
+    $('#players').value = String(S.players || 4);
+    // 前回の対局設定 (相手・推奨手・長さ) を戻す
+    if (S_setup0) for (const id of ['opp1', 'opp2', 'opp3', 'assist', 'length']) { const sel = $('#' + id), v = S_setup0[id]; if (sel && v != null && sel.querySelector(`option[value="${v}"]`)) sel.value = v; }
+    $('#reveal').checked = !!S.reveal;
+    // 読み込むデータ量の説明を、選んだ AI に合わせて出す
+    const syncNote = () => {
+      const three = $('#players').value === '3', opps = ['opp1', 'opp2'].concat(three ? [] : ['opp3']).map(id => $('#' + id).value), as = $('#assist').value;
+      const miai = opps.includes('miai') || as === 'miai' || (as === 'pxr' && three), pxr = !three && (opps.includes('pxr') || as === 'pxr');
+      const parts = [miai && 'Miai 約55MB', pxr && 'pxr 約60MB'].filter(Boolean);
+      $('#dl-note').textContent = parts.length ? `最初に AI のデータを読み込みます（${parts.join('・')}）。一度読み込むと端末に保存されるので、2回目からはすぐ始まります（ブラウザのデータを消したときや、空き容量が少ないときは読み込み直しになります）。モバイル回線のときはご注意ください。` : 'この設定では、追加のデータ読み込みはありません。';
+    };
+    ['opp1', 'opp2', 'opp3', 'assist'].forEach(id => $('#' + id).addEventListener('change', syncNote));
+    $('#players').onchange = () => { syncPlayers(); syncNote(); }; syncPlayers(); syncNote();
     $('#stats-btn').onclick = () => showStats(false);
     $('#quit-btn').onclick = quitGame;
     $('#speed').oninput = e => { S.speedLv = +e.target.value; $('#speed-lab').textContent = speedName(S.speedLv); };
