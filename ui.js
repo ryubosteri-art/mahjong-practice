@@ -253,8 +253,10 @@
     for (let raw = 0; raw < G.n; raw++) {
       const s = (S.me + raw) % G.n, P = h.P[s], p = G.players[s], r = posOf(raw);
       const river = P.river.map((x, i) => ({ id: x.id, riichi: !!x.riichi, called: !!x.called, tg: !!x.tsumogiri, last: !!(h.last && h.last.seat === s && i === P.river.length - 1) }));
-      let hand = P.hand.slice(), drawn = false;
+      let hand = P.hand.slice(), drawn = false, pull = -1, riv = river;
       if (P.drawn != null && h.turn === s && hand.includes(P.drawn)) { hand = hand.filter(id => id !== P.drawn).concat([P.drawn]); drawn = true; }
+      // 打牌の直前の手牌を少しだけ見せる (どこから切ったか = 手出し / ツモ切り が分かるように)
+      if (S.pull && S.pull.seat === s) { hand = S.pull.hand; drawn = S.pull.drawnSep; pull = S.pull.idx; riv = river.slice(0, -1); }
       const melds = P.melds.map(m => {
         if (m.type === 'ankan') return { tiles: [{ id: m.tiles[0], down: true }, { id: m.tiles[1] }, { id: m.tiles[2] }, { id: m.tiles[3], down: true }] };
         const rr = posOf((m.from - s + G.n) % G.n), rest = m.tiles.filter(id => id !== m.called && id !== m.added).map(id => ({ id }));
@@ -263,7 +265,7 @@
         return { tiles: rest };
       });
       if (P.kita && P.kita.length) melds.push({ tiles: P.kita.map(id => ({ id })) }); // 抜いた北は鳴きの横に表向きで
-      seats.push({ r, wind: WIND(G.seatWind(s)), name: p.name, icon: TYPE_ICON[p.type] || '', type: p.type, score: p.score, turn: h.turn === s, riichi: !!P.riichi, river, hand, drawn, melds: r === 0 ? [] : melds, show: !!S.reveal });
+      seats.push({ r, wind: WIND(G.seatWind(s)), name: p.name, icon: TYPE_ICON[p.type] || '', type: p.type, score: p.score, turn: h.turn === s, riichi: !!P.riichi, river: riv, hand, drawn, pull, melds: r === 0 ? [] : melds, show: !!S.reveal });
     }
     const dora = []; for (let i = 0; i < h.doraCount; i++) dora.push(h.doraInds[i]);
     return { round: G.roundName(), honba: G.honba, kyotaku: G.kyotaku, wall: h.wall.length, dora, doraKinds: doraKinds(), seats };
@@ -1074,6 +1076,18 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     await emitInner(type, d);
     if (G.quit) throw QUIT;
   }
+  // 3D: 他家が切る牌を、手牌のその位置で持ち上げて見せる。右端 (ツモってきた牌) ならツモ切り、手の中からなら手出し
+  async function showPull(G, d) {
+    const cur = G.h.P[d.seat].hand.slice(), byId = (a, b) => (a >> 2) - (b >> 2) || a - b;
+    let hand, drawnSep = false;
+    if (d.drawn == null || (d.tile !== d.drawn && !cur.includes(d.drawn))) hand = cur.concat([d.tile]).sort(byId); // 鳴いた後の打牌
+    else if (d.tile === d.drawn) { hand = cur.slice().sort(byId).concat([d.tile]); drawnSep = true; }
+    else { hand = cur.filter(id => id !== d.drawn).concat([d.tile]).sort(byId).concat([d.drawn]); drawnSep = true; }
+    S.pull = { seat: d.seat, hand, drawnSep, idx: hand.indexOf(d.tile) };
+    render();
+    await sleep(S.speedLv >= 4.5 ? 260 : 420);
+    S.pull = null;
+  }
   async function emitInner(type, d) {
     const G = S.G;
     if (S.miai) await S.miai.onEvent(G, type, d);
@@ -1088,6 +1102,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
       postEvent(`${G.roundName()} ${G.honba}本場 開始 ・ あなたは${WIND(G.seatWind(S.me))}家 ${G.players[S.me].score}点 (${rk}位)`);
       say(`${G.roundName()}${G.honba ? ' ' + G.honba + '本場' : ''} スタート！あなたは${WIND(G.seatWind(S.me))}家、今${rk}位だよ`);
     }
+    if (type === 'discard' && d.seat !== S.me && use3d()) await showPull(G, d);
     if (type === 'discard' && d.riichi) {
       say(d.seat === S.me ? '立直！がんばれ〜' : `${G.players[d.seat].name}が立直！危ない牌に気をつけて`);
       addLog(`${seatLabel(d.seat)} 立直 (宣言牌 ${MJ.tileName(d.tile)})`, 'rch');

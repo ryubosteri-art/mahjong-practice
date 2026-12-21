@@ -221,7 +221,9 @@ function seatGroup(s, st) {
   let hx = -total / 2;
   for (let i = 0; i < n; i++) {
     if (s.drawn && i === n - 1) hx += 0.4;
-    const t = standing(s.hand[i], s.show); t.position.set(hx + W / 2, 0, edgeZ); grp.add(t); hx += W + GAP;
+    const t = standing(s.hand[i], s.show); t.position.set(hx + W / 2, 0, edgeZ);
+    if (i === s.pull) { t.position.y += 0.7; t.position.z -= 1.0; } // これから切る牌: 持ち上げて手前 (卓の中央側) に出す
+    grp.add(t); hx += W + GAP;
   }
   let mx = total / 2;
   const mz = edgeZ - 0.1;

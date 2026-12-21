@@ -398,7 +398,7 @@ const MJ = (function () {
         for (let t = 0; t < this.n; t++) if (t !== cur && h.P[t].riichi) h.safeAfter[t].add(k);
         if (h.pendingDora) { h.doraCount += h.pendingDora; h.pendingDora = 0; }
         h.last = { seat: cur, id: tile };
-        await this.emit('discard', { seat: cur, tile, riichi: declaring });
+        await this.emit('discard', { seat: cur, tile, riichi: declaring, drawn });
         const res = await this.askCalls(cur, tile, { houtei: h.wall.length === 0 });
         if (res.rons.length) {
           if (res.rons.length === 3 && this.rule === 'tenhou' && this.n === 4) return await this.abortive('三家和了');
