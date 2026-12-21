@@ -930,6 +930,7 @@
     const useEps = !usePxr && !!(S.eps && S.assistEps && !S.eps.broken);
     const useMiai = !usePxr && !useEps && S.miai && S.assistMiai;
     $('#engine').innerHTML = `<div class="eng-rec">${esc(localComment(S.analysis))}</div>` + engineHTML(S.analysis);
+    if (S.assistNote) { postEvent(S.assistNote); say(S.assistNote); S.assistNote = ''; }
     if (useMiai) {
       // Miai の推奨は裏で計算が終わりしだい差し替える。それまで手牌の印は出さない
       // (簡易エンジンの印が先に出て、あとから Miai の牌に移るのを防ぐ)
@@ -953,6 +954,7 @@
       $('#engine').insertAdjacentHTML('afterbegin', '<p class="muted miai-wait">pxr が考え中…</p>');
       S.pxr.advise(S.G, S.me, pd.req).then(r => {
         if (S.analysis !== A || S.pending !== pd) return;
+        if (!r) return assistFailed('pxr');
         A.miai = pxrView(r);
         if (A.type === 'turn') A.bestK = A.miai ? (A.miai.best.d ? A.miai.best.d.kind : -1) : A.engK;
         $('#engine').innerHTML = `<div class="eng-rec">${esc(localComment(A))}</div>` + engineHTML(A);
@@ -967,6 +969,7 @@
       $('#engine').insertAdjacentHTML('afterbegin', '<p class="muted miai-wait">Epsilon が考え中…</p>');
       S.eps.advise(S.G, S.me, pd.req).then(r => {
         if (S.analysis !== A || S.pending !== pd) return;
+        if (!r) return assistFailed('Epsilon');
         A.miai = epsView(r);
         if (A.type === 'turn') A.bestK = A.miai ? (A.miai.best.d ? A.miai.best.d.kind : -1) : A.engK;
         $('#engine').innerHTML = `<div class="eng-rec">${esc(localComment(A))}</div>` + engineHTML(A);
@@ -1507,10 +1510,22 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     sel.value = S.assistPxr ? 'pxr' : S.assistEps ? 'epsilon' : S.assistMiai && miaiOK ? 'miai' : 'engine';
   }
   function switchAssist(v) {
+    S.prevAssist = S.assistPxr ? 'pxr' : S.assistEps ? 'epsilon' : S.assistMiai ? 'miai' : 'engine';
     S.assistPxr = v === 'pxr'; S.assistEps = v === 'epsilon'; S.assistMiai = v === 'miai';
     if (S.pxr && v === 'pxr') S.pxr.broken = false;
     if (S.eps && v === 'epsilon') S.eps.broken = false;
     $('#assist').value = v; if (S.setup) S.setup.assist = v; saveSettings();
+    if (S.pending && S.pending.seat === S.me) startAdvice();
+  }
+  // 切り替えた AI が使えなかったとき (読み込み失敗・端末のメモリ不足など): 元の AI に戻して、そのことを知らせる
+  function assistFailed(name) {
+    const miaiOK = !!(S.miai && S.miai.seats.includes(S.me));
+    let back = S.prevAssist && S.prevAssist !== (name === 'pxr' ? 'pxr' : 'epsilon') ? S.prevAssist : 'engine';
+    if (back === 'miai' && !miaiOK) back = 'engine';
+    S.assistPxr = back === 'pxr'; S.assistEps = back === 'epsilon'; S.assistMiai = back === 'miai';
+    $('#assist').value = back; if (S.setup) S.setup.assist = back; saveSettings(); syncAssist2();
+    S.assistNote = `${name} を読み込めなかったので、推奨手を${{ miai: 'Miai', pxr: 'pxr', epsilon: 'Epsilon', engine: '簡易エンジン' }[back]}に戻しました（通信が不安定だったり、端末のメモリが足りなかったりすると起きます）`;
+    addLog(S.assistNote, 'warn');
     if (S.pending && S.pending.seat === S.me) startAdvice();
   }
   async function start() {
@@ -1584,7 +1599,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
       }
       } finally { btn.disabled = false; btn.textContent = label; }
     }
-    if (!S.pxr && NPL === 4) S.pxr = new window.PxrBridge.PxrTable(MJ, lazyClient('pxr'), pxrSeats, { onError: e => { console.warn(e); addLog('pxr を使えなかったので、推奨手は簡易エンジンにします', 'warn'); } });
+    if (!S.pxr && NPL === 4) S.pxr = new window.PxrBridge.PxrTable(MJ, lazyClient('pxr'), pxrSeats, { onError: e => console.warn(e) });
     S.eps = null;
     const epsSeats = seats.map((p, s) => s).filter(s => seats[s].type === 'epsilon' || s === S.me);
     if (epsSeats.some(s => seats[s].type === 'epsilon') || S.assistEps) {
@@ -1608,7 +1623,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
       }
       } finally { btn.disabled = false; btn.textContent = label; }
     }
-    if (!S.eps) S.eps = new window.EpsilonBridge.EpsilonTable(MJ, lazyClient('epsilon', NPL === 3 ? '3p' : '4p'), epsSeats, { onError: e => { console.warn(e); addLog('Epsilon を使えなかったので、推奨手は簡易エンジンにします', 'warn'); } });
+    if (!S.eps) S.eps = new window.EpsilonBridge.EpsilonTable(MJ, lazyClient('epsilon', NPL === 3 ? '3p' : '4p'), epsSeats, { onError: e => console.warn(e) });
     syncAssist2();
     $('#setup').hidden = true;
     S.G = new MJ.Game({ players: seats, agent, emit, length: +$('#length').value, rule: S.rule });
