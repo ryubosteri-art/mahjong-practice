@@ -1454,6 +1454,8 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     S.recInfo = { id: Stats.cur.id, at: Stats.cur.at, n: NPL, rule: S.rule, length: +$('#length').value, me: S.me, opp: Stats.cur.opp, done: false };
     $('#subline').innerHTML = `<span>${NPL === 3 ? '三人' : '四人'}${$('#length').value === '2' ? '東南戦' : '東風戦'}</span><span>${S.rule === 'tenhou' ? '天鳳ルール準拠' : '雀魂ルール準拠'}</span><span>持ち時間なし</span>`;
     fitTable();
+    // 小さいスマホでは、対局が始まったら卓の上端まで自動でスクロールする (卓と手牌を1画面に)
+    if (matchMedia('(max-width:385px),(max-width:980px) and (max-height:600px)').matches) setTimeout(() => $('#table').scrollIntoView({ block: 'start', behavior: 'smooth' }), 300);
     S.log = []; S.convo = []; S.handsSeen = 0; $('#chat-log').innerHTML = '';
     if (S.startNote) { const n = document.createElement('div'); n.className = 'msg sys'; n.textContent = S.startNote; $('#chat-log').appendChild(n); S.startNote = ''; }
     $('#quit-btn').hidden = false;
