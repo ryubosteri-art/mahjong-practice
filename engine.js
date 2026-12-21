@@ -669,6 +669,31 @@ const MJ = (function () {
     const a = inR(n - 3), c = inR(n + 3);
     return a && c ? 3.5 : (a || c) ? 7 : 11;
   }
+  // danger() と同じ判定で、理由を文章にする
+  function dangerReason(G, viewer, k, target) {
+    const T = G.h.P[target], N = x => NAMES[x];
+    if (T.discKinds.has(k)) return '現物（河にある）';
+    if (G.h.safeAfter[target].has(k)) return '立直後に他家が切って通っている';
+    if (k >= 27) {
+      const rem = 4 - G.visible(viewer)[k];
+      const yh = k >= 31 || k === G.seatWind(target) || k === G.roundWind();
+      if (rem <= 0) return '4枚とも見えていて当たらない';
+      if (rem === 1) return '残り1枚。単騎待ちでしか当たらない';
+      return `まだ${rem}枚見えていない${yh ? '役牌' : '字牌'}。単騎${rem >= 2 ? '・シャンポン' : ''}待ちに当たる`;
+    }
+    const n = k % 9, b = k - n, inR = x => T.discKinds.has(b + x);
+    const suji = (x, kind) => inR(x) ? `スジ（${N(b + x)}が切られている）` : `無スジ${kind}（${N(b + x)}が切られていない）`;
+    if (n === 0) return suji(3, 'の端牌');
+    if (n === 8) return suji(5, 'の端牌');
+    if (n === 1) return suji(4, '');
+    if (n === 7) return suji(4, '');
+    if (n === 2) return suji(5, '');
+    if (n === 6) return suji(3, '');
+    const a = inR(n - 3), c = inR(n + 3), lo = N(b + n - 3), hi = N(b + n + 3);
+    if (a && c) return `両スジ（${lo}・${hi}が切られている）`;
+    if (a || c) return `片スジ（${a ? lo : hi}は切られているが、${a ? hi : lo}は切られていない）`;
+    return `無スジの真ん中の牌（${lo}・${hi}がどちらも切られていない）`;
+  }
   function threatsOf(G, seat) { return G.seats().filter(s => s !== seat && G.h.P[s].riichi); }
   function maxDanger(G, seat, k, threats) { let m = 0; for (const t of threats) m = Math.max(m, danger(G, seat, k, t)); return m; }
   function dangerLabel(d) { return d === 0 ? '現物' : d <= 2 ? '安全' : d <= 4 ? 'やや安全' : d <= 7 ? '危険' : '超危険'; }
@@ -810,7 +835,7 @@ const MJ = (function () {
     return out;
   }
 
-  return { NAMES, kindOf, isRed, isYao, isTerm, nextDora, nextDora3, tileName, kindName, parseKind, counts, sortIds, shanten, waitsOf, scoreHand, payOf, Game, analyze, danger, maxDanger, threatsOf, dangerLabel, cpuDecide, callEval, waitValues, pickId, isYakuhai };
+  return { NAMES, kindOf, isRed, isYao, isTerm, nextDora, nextDora3, tileName, kindName, parseKind, counts, sortIds, shanten, waitsOf, scoreHand, payOf, Game, analyze, danger, maxDanger, threatsOf, dangerLabel, dangerReason, cpuDecide, callEval, waitValues, pickId, isYakuhai };
 })();
 if (typeof module !== 'undefined') module.exports = MJ;
 

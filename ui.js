@@ -589,7 +589,7 @@
         ten = '<div class="tenpai">' + A.tenpai.slice(0, 3).map(t => `<div>打${MJ.NAMES[t.k]} → 待ち ${t.waits.map(w => `${MJ.NAMES[w.k]}(${w.rem})`).join(' ')}<div class="wy"><span class="lbl">ダマ</span> ${wyHTML(t.waits)}</div>${t.canR ? `<div class="wy"><span class="lbl r">立直</span> ${wyHTML(t.waitsR)} <span class="muted">(裏なし)</span></div>` : ''}</div>`).join('') + '</div>';
       }
       return `<div class="eng-sum"><b>${shTxt(A.sh)}</b>${A.threats.length ? `<span class="chip rch">立直者: ${A.threats.map(s => RELNAME[rel(s)]).join('・')}</span>` : ''}${A.tsumo ? '<span class="chip win">ツモ和了可能</span>' : ''}</div>${A.tsumo ? `<div class="wy">ツモ: ${yakuStr(A.tsumo)} <b>${ptsStr(A.tsumo)}</b></div>` : ''}
-      <table class="eng"><thead><tr><th>打牌</th><th>向聴</th><th>受入</th><th>有効牌</th>${A.threats.length ? '<th>安全度</th>' : ''}</tr></thead><tbody>${rows}</tbody></table>${ten}`;
+      <table class="eng"><thead><tr><th>打牌</th><th>向聴</th><th>受入</th><th>有効牌</th>${A.threats.length ? '<th>安全度</th>' : ''}</tr></thead><tbody>${rows}</tbody></table>${A.threats.length ? dangerWhy(A) : ''}${ten}`;
     }
     const e = A.e, o = A.o, L = [];
     L.push(`<div class="eng-sum"><b>鳴き判断</b> ${tileHTML(o.tile, 'sm')} <span class="muted">現在 ${shTxt(e.cur)}</span></div>`);
@@ -599,6 +599,15 @@
     e.chi.forEach(c => L.push(`<div class="copt"><b>チー</b> ${c.meld.map(k => kindHTML(k, 'sm')).join('')} → ${shTxt(c.sh)}${notes(c)}</div>`));
     L.push(`<div class="muted">エンジン推奨: ${cpuCallTxt(A.cpu)}</div>`);
     return L.join('');
+  }
+  // 「なぜ危険？」: 候補ごとに、立直者それぞれに対する理由を出す
+  function dangerWhy(A) {
+    const G = S.G; if (!G) return '';
+    const items = A.an.slice(0, 6).map(a => {
+      const per = A.threats.map(t => `${A.threats.length > 1 ? RELNAME[rel(t)] + ': ' : ''}${esc(MJ.dangerReason(G, S.me, a.k, t))}`);
+      return `<li>${kindHTML(a.k, 'sm')} <span class="dg d${a.d === 0 ? 0 : a.d <= 2 ? 1 : a.d <= 4 ? 2 : a.d <= 7 ? 3 : 4}">${MJ.dangerLabel(a.d)}</span> ${per.join('<br>')}</li>`;
+    }).join('');
+    return `<details class="dgwhy"><summary>なぜ危険？</summary><ul>${items}</ul><div class="muted">スジ・字牌の枚数による目安です。シャンポン・カンチャン・単騎待ちには当たることがあります</div></details>`;
   }
   const cpuCallTxt = c => c.type === 'pass' ? 'スルー' : ({ ron: 'ロン', pon: 'ポン', chi: 'チー', kan: 'カン' }[c.type]);
 
