@@ -108,7 +108,7 @@
   }
 
   const S = {
-    G: null, me: 0, pending: null, reveal: false, hint: true, tilt: true,
+    G: null, me: 0, pending: null, reveal: false, hint: true, tilt: true, sfx: false,
     // 雀魂風の切り替え: 理牌・鳴きなし・自動和了・自動ツモ切り・自動北抜き
     auto: { sort: true, nocall: false, win: false, tsumogiri: false, kita: false }, handOrder: null,
     freq: 'every', tier: 'quick', oppTier: 'quick',
@@ -119,8 +119,8 @@
   // 中身を差し替えるときは AI_CACHE の名前の数字を上げる (古いものは自動で消す)
   try { if (window.caches) caches.keys().then(ks => ks.filter(k => k.startsWith('mj-ai-') && k !== AI_CACHE).forEach(k => caches.delete(k))).catch(() => { }); } catch (e) { }
   let S_setup0 = null;
-  try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); S_setup0 = sv.setup || null; if (sv.reveal) S.reveal = true; Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint, speedLv: sv.speedLv || S.speedLv, tilt: sv.tilt !== false, players: sv.players === 3 ? 3 : 4, auto: Object.assign({}, S.auto, sv.auto || {}, { tsumogiri: false }, sv.auto && sv.auto.nocall == null && sv.auto.call === false ? { nocall: true } : {}), rule: sv.rule === 'tenhou' ? 'tenhou' : 'majsoul' }); } catch (e) { }
-  const saveSettings = () => { try { localStorage.setItem('mj-settings', JSON.stringify({ freq: S.freq, tier: S.tier, hint: S.hint, speedLv: S.speedLv, tilt: S.tilt, players: S.players, auto: S.auto, rule: S.rule, setup: S.setup || S_setup0, reveal: !!S.reveal })); } catch (e) { } };
+  try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); S_setup0 = sv.setup || null; if (sv.reveal) S.reveal = true; Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint, speedLv: sv.speedLv || S.speedLv, tilt: sv.tilt !== false, sfx: sv.sfx === true, players: sv.players === 3 ? 3 : 4, auto: Object.assign({}, S.auto, sv.auto || {}, { tsumogiri: false }, sv.auto && sv.auto.nocall == null && sv.auto.call === false ? { nocall: true } : {}), rule: sv.rule === 'tenhou' ? 'tenhou' : 'majsoul' }); } catch (e) { }
+  const saveSettings = () => { try { localStorage.setItem('mj-settings', JSON.stringify({ freq: S.freq, tier: S.tier, hint: S.hint, speedLv: S.speedLv, tilt: S.tilt, sfx: !!S.sfx, players: S.players, auto: S.auto, rule: S.rule, setup: S.setup || S_setup0, reveal: !!S.reveal })); } catch (e) { } };
 
   // ---------- 牌 ----------
   // 筒子・索子は SVG で絵柄を描く (viewBox 30x40)
@@ -273,6 +273,29 @@
     const dora = []; for (let i = 0; i < h.doraCount; i++) dora.push(h.doraInds[i]);
     return { round: G.roundName(), honba: G.honba, kyotaku: G.kyotaku, wall: h.wall.length, dora, doraKinds: doraKinds(), seats };
   }
+  // 打牌の効果音 (合成した「パチッ」を 3 種類、毎回少しずつ違う音に)。iPhone は画面を触ったときに音を許可する決まりがあるので、そのときに準備する
+  const Sfx = {
+    ctx: null, bufs: null, loading: null, i: 0, VOL: 0.35,
+    unlock() {
+      if (!S.sfx) return;
+      try {
+        if (!this.ctx) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; this.ctx = new AC(); }
+        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => { });
+        if (!this.loading) this.loading = Promise.all([1, 2, 3].map(n => fetch('sound/discard' + n + '.wav' + (window.APP_VER ? '?v=' + window.APP_VER : '')).then(r => r.arrayBuffer()).then(b => new Promise((ok, ng) => this.ctx.decodeAudioData(b, ok, ng)))))
+          .then(b => { this.bufs = b; }).catch(() => { this.loading = null; });
+      } catch (e) { }
+    },
+    play() {
+      if (!S.sfx || !this.ctx || !this.bufs) return;
+      try {
+        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => { });
+        const src = this.ctx.createBufferSource(), g = this.ctx.createGain();
+        src.buffer = this.bufs[this.i++ % this.bufs.length]; g.gain.value = this.VOL;
+        src.connect(g); g.connect(this.ctx.destination); src.start();
+      } catch (e) { }
+    },
+  };
+  addEventListener('pointerdown', () => Sfx.unlock(), { capture: true });
   function use3d() { return !!(S.tilt && window.Table3D && window.Table3D.ok); }
   // 3D 用のファイル (three.js) は、立体表示をオンにしたときだけ読み込む
   function load3d() {
@@ -1211,6 +1234,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
       say(`${G.roundName()}${G.honba ? ' ' + G.honba + '本場' : ''} スタート！あなたは${WIND(G.seatWind(S.me))}家、今${rk}位だよ`);
     }
     if (type === 'discard' && d.seat !== S.me && use3d()) await showPull(G, d);
+    if (type === 'discard') Sfx.play();
     if (type === 'discard' && d.riichi) {
       say(d.seat === S.me ? '立直！がんばれ〜' : `${G.players[d.seat].name}が立直！危ない牌に気をつけて`);
       addLog(`${seatLabel(d.seat)} 立直 (宣言牌 ${MJ.tileName(d.tile)})`, 'rch');
@@ -1534,6 +1558,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     $('#start').onclick = start;
     $('#ask').onclick = () => coach('advice');
     $('#reveal').onchange = e => { S.reveal = e.target.checked; saveSettings(); render(); };
+    $('#sfx').checked = !!S.sfx; $('#sfx').onchange = e => { S.sfx = e.target.checked; saveSettings(); if (S.sfx) { Sfx.unlock(); setTimeout(() => Sfx.play(), 300); } };
     $('#tilt').checked = !!S.tilt; document.body.classList.toggle('tilt', !!S.tilt); if (S.tilt) load3d();
     $('#tilt').onchange = e => { S.tilt = e.target.checked; document.body.classList.toggle('tilt', S.tilt); if (S.tilt) load3d(); saveSettings(); fitTable(); S.boardInner = null; render(); };
     addEventListener('table3d-ready', () => { S.boardInner = null; if (S.G) render(); });
