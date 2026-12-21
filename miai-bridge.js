@@ -166,9 +166,9 @@
   // 推奨手候補 → { kind, riichi } (打牌でなければ null)
   function discardOf(c) {
     const m = c.mjai || {};
-    if (m.type === 'dahai') { const p = paiKind(m.pai); return p ? { kind: p.k, riichi: false } : null; }
+    if (m.type === 'dahai') { const p = paiKind(m.pai); return p ? { kind: p.k, riichi: false, red: p.red, tsumogiri: !!m.tsumogiri } : null; }
     const r = /^reach\+dahai (\S+)/.exec(c.label || '');
-    if (r) { const p = paiKind(r[1]); return p ? { kind: p.k, riichi: true } : null; }
+    if (r) { const p = paiKind(r[1]); return p ? { kind: p.k, riichi: true, red: p.red } : null; }
     return null;
   }
   root.MiaiBridge = { MiaiTable, pai, paiKind, findId, label, discardOf };

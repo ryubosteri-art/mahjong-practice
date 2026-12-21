@@ -458,20 +458,22 @@
     // 予約中: 予約した牌をもう一度押すと取り消し
     if (!pd && S.reserve != null && P.hand.includes(S.reserve)) allowed.add(S.reserve);
     const hintK = S.hint && S.analysis && S.analysis.type === 'turn' ? S.analysis.bestK : -1;
-    let hintUsed = false;
+    // 印を付ける 1 枚 (赤・ツモ切りまで決まっていればその牌、決まっていなければ種類で選ぶ)
+    const hintId = hintK >= 0 && S.analysis.bestId != null && allowed.has(S.analysis.bestId) ? S.analysis.bestId : null;
+    let hintUsed = hintK < 0;
     const drawn = P.drawn;
     const body = handOrder(P).filter(id => id !== drawn);
     const mk = id => {
       const can = allowed.has(id);
       let cls = can ? 'can' : (turnReq ? 'no' : '');
       if (id === S.reserve) cls += ' resv';
-      if (!hintUsed && (id >> 2) === hintK && can) { cls += ' hint'; hintUsed = true; }
+      if (!hintUsed && (hintId != null ? id === hintId : (id >> 2) === hintK) && can) { cls += ' hint'; hintUsed = true; }
       return tileHTML(id, 'big ' + cls, `data-id="${id}" ${can ? 'role="button" tabindex="0"' : ''}`);
     };
     // ヒントはツモ牌優先で付ける
     let drawnHTML = '';
     if (drawn != null && P.hand.includes(drawn)) {
-      if ((drawn >> 2) === hintK && allowed.has(drawn)) { hintUsed = true; drawnHTML = tileHTML(drawn, 'big can hint', `data-id="${drawn}" role="button" tabindex="0"`); }
+      if (!hintUsed && (hintId != null ? drawn === hintId : (drawn >> 2) === hintK) && allowed.has(drawn)) { hintUsed = true; drawnHTML = tileHTML(drawn, 'big can hint', `data-id="${drawn}" role="button" tabindex="0"`); }
     }
     const bodyHTML = body.map(mk).join('');
     if (drawn != null && P.hand.includes(drawn) && !drawnHTML) drawnHTML = mk(drawn);
@@ -630,7 +632,8 @@
       const wv = MJ.waitValues(G, seat, h13, false), wr = canR ? MJ.waitValues(G, seat, h13, true) : null;
       tenpai.push({ k: a.k, canR, waits: wv, waitsR: wr });
     }
-    return { type: 'turn', an, threats, bestK, engK: bestK, cpu, sh: an[0].sh, tenpai, tsumo: o.tsumo };
+    const engId = cpu.type === 'discard' ? cpu.tile : null;
+    return { type: 'turn', an, threats, bestK, engK: bestK, bestId: engId, engId, cpu, sh: an[0].sh, tenpai, tsumo: o.tsumo };
   }
   function analyzeCall(seat, o) {
     const G = S.G, e = MJ.callEval(G, seat, o);
@@ -773,7 +776,8 @@
       if (A.tsumo) return 'おすすめ: ツモ！';
       const b = A.an.find(a => a.k === A.engK) || A.an[0];
       const t = A.tenpai.find(t => t.k === b.k);
-      let s = `おすすめ: 打${MJ.NAMES[b.k]}${t && t.canR ? 'で立直' : ''}\n・${shTxt(b.sh)}、受入れ ${b.uk}枚`;
+      const redTxt = A.engId != null && (A.engId >> 2) === b.k && MJ.isRed(A.engId) ? '赤' : '';
+      let s = `おすすめ: 打${redTxt}${MJ.NAMES[b.k]}${t && t.canR ? 'で立直' : ''}\n・${shTxt(b.sh)}、受入れ ${b.uk}枚`;
       if (A.threats.length) s += `\n・立直者あり。打${MJ.NAMES[b.k]}は${MJ.dangerLabel(b.d)}`;
       const why = intentNote(A, b.k); if (why) s += '\n' + why;
       return s;
@@ -921,6 +925,23 @@
     } finally { if (coachCtl === ctl) { coachCtl = null; coachEl = null; } }
   }
 
+  // 手牌の「おすすめ牌に印」: AI の 1 位の牌。赤5と普通の5、ツモ切りと手出しも区別して、その 1 枚に印を付ける
+  function setBest(A) {
+    if (A.type !== 'turn') return;
+    if (!A.miai) { A.bestK = A.engK; A.bestId = A.engId; return; }
+    const d = A.miai.best.d;
+    if (!d) { A.bestK = -1; A.bestId = null; return; }
+    A.bestK = d.kind; A.bestId = hintId(d);
+  }
+  function hintId(d) {
+    const P = S.G && S.G.h && S.G.h.P[S.me]; if (!P) return null;
+    if (d.id != null && P.hand.includes(d.id)) return d.id;
+    const same = P.hand.filter(id => (id >> 2) === d.kind);
+    const match = d.red == null ? same : same.filter(id => MJ.isRed(id) === d.red);
+    const drawn = P.drawn;
+    if (drawn != null && match.includes(drawn) && d.tsumogiri !== false) return drawn;
+    return match.find(id => id !== drawn) ?? match[0] ?? null;
+  }
   function startAdvice() {
     const pd = S.pending; if (!pd) return;
     const o = pd.req.opts;
@@ -935,13 +956,13 @@
       // Miai の推奨は裏で計算が終わりしだい差し替える。それまで手牌の印は出さない
       // (簡易エンジンの印が先に出て、あとから Miai の牌に移るのを防ぐ)
       const A = S.analysis;
-      if (A.type === 'turn') A.bestK = -1;
+      if (A.type === 'turn') { A.bestK = -1; A.bestId = null; }
       $('#engine').insertAdjacentHTML('afterbegin', '<p class="muted miai-wait">Miai が考え中…</p>');
       S.miai.ready(S.me).then(() => {
         if (S.analysis !== A || S.pending !== pd) return;
         A.miai = miaiView(S.miai.advice(S.me));
         // 印は Miai の 1 位の牌。1 位が打牌でない(ツモ・カンなど)ときは印なし。Miai が使えなければ簡易エンジンの牌
-        if (A.type === 'turn') A.bestK = A.miai ? (A.miai.best.d ? A.miai.best.d.kind : -1) : A.engK;
+        setBest(A);
         $('#engine').innerHTML = `<div class="eng-rec">${esc(localComment(A))}</div>` + engineHTML(A);
         render();
         sayAdvice(A);
@@ -950,13 +971,13 @@
     }
     if (usePxr) {
       const A = S.analysis;
-      if (A.type === 'turn') A.bestK = -1;
+      if (A.type === 'turn') { A.bestK = -1; A.bestId = null; }
       $('#engine').insertAdjacentHTML('afterbegin', '<p class="muted miai-wait">pxr が考え中…</p>');
       S.pxr.advise(S.G, S.me, pd.req).then(r => {
         if (S.analysis !== A || S.pending !== pd) return;
         if (!r) return assistFailed('pxr');
         A.miai = pxrView(r);
-        if (A.type === 'turn') A.bestK = A.miai ? (A.miai.best.d ? A.miai.best.d.kind : -1) : A.engK;
+        setBest(A);
         $('#engine').innerHTML = `<div class="eng-rec">${esc(localComment(A))}</div>` + engineHTML(A);
         render();
         sayAdvice(A);
@@ -965,13 +986,13 @@
     }
     if (useEps) {
       const A = S.analysis;
-      if (A.type === 'turn') A.bestK = -1;
+      if (A.type === 'turn') { A.bestK = -1; A.bestId = null; }
       $('#engine').insertAdjacentHTML('afterbegin', '<p class="muted miai-wait">Epsilon が考え中…</p>');
       S.eps.advise(S.G, S.me, pd.req).then(r => {
         if (S.analysis !== A || S.pending !== pd) return;
         if (!r) return assistFailed('Epsilon');
         A.miai = epsView(r);
-        if (A.type === 'turn') A.bestK = A.miai ? (A.miai.best.d ? A.miai.best.d.kind : -1) : A.engK;
+        setBest(A);
         $('#engine').innerHTML = `<div class="eng-rec">${esc(localComment(A))}</div>` + engineHTML(A);
         render();
         sayAdvice(A);

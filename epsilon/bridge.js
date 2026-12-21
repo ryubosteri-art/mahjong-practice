@@ -166,7 +166,7 @@
   EpsilonTable.prototype.view = function (MJ, r, req) {
     const N = id => (MJ.isRed(id) ? '赤' : '') + MJ.NAMES[kindOf(id)];
     switch (r.type) {
-      case 'discard': return { label: '打' + N(r.tile) + (r.riichi ? 'で立直' : ''), d: { kind: kindOf(r.tile), riichi: !!r.riichi }, type: r.riichi ? 'reach' : 'dahai' };
+      case 'discard': return { label: '打' + N(r.tile) + (r.riichi ? 'で立直' : ''), d: { kind: kindOf(r.tile), riichi: !!r.riichi, red: MJ.isRed(r.tile), id: r.tile }, type: r.riichi ? 'reach' : 'dahai' };
       case 'tsumo': return { label: 'ツモ和了', type: 'hora' };
       case 'ron': return { label: 'ロン和了', type: 'hora' };
       case 'pass': return { label: 'スルー', type: 'none' };

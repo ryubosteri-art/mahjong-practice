@@ -105,8 +105,8 @@
     }
     actView(i, o) {
       const MJ = this.MJ, kindOf = s => s < 34 ? s : [4, 13, 22][s - 34], nm = s => (s >= 34 ? '赤' : '') + MJ.NAMES[kindOf(s)];
-      if (i < 37) return { label: '打' + nm(i), d: { kind: kindOf(i), riichi: false }, type: 'dahai' };
-      if (i < 74) return { label: '打' + nm(i - 37) + 'で立直', d: { kind: kindOf(i - 37), riichi: true }, type: 'reach' };
+      if (i < 37) return { label: '打' + nm(i), d: { kind: kindOf(i), riichi: false, red: i >= 34 }, type: 'dahai' };
+      if (i < 74) return { label: '打' + nm(i - 37) + 'で立直', d: { kind: kindOf(i - 37), riichi: true, red: i - 37 >= 34 }, type: 'reach' };
       if (i < 108) return { label: 'カン(' + MJ.NAMES[i - 74] + ')', type: 'ankan' };
       if (i === 108) return { label: 'ツモ和了', type: 'hora' };
       if (i === 109) return { label: '九種九牌', type: 'ryukyoku' };
