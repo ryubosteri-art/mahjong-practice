@@ -9,21 +9,8 @@
   const TYPE_LABEL = { human: 'あなた', cpu: 'CPU 標準', cpu2: 'CPU 強め', claude: 'Claude', miai: 'Miai', pxr: 'pxr' };
 
   // ---------- Miai (Web Worker で推論) ----------
-  const AI_CACHE = 'mj-ai-v1';
-  // AI のデータを取ってくる。保存済みならそれを使い、無ければダウンロードして保存する
-  async function aiFetch(url) {
-    const key = url.split('?')[0];
-    try {
-      if (window.caches) {
-        const c = await caches.open(AI_CACHE), hit = await c.match(key);
-        if (hit) return hit;
-        const res = await fetch(url);
-        if (res.ok) c.put(key, res.clone()).catch(() => { });
-        return res;
-      }
-    } catch (e) { }
-    return fetch(url);
-  }
+  const AI_CACHE = window.AIData ? AIData.CACHE : 'mj-ai-v1';
+  const aiFetch = url => window.AIData ? AIData.fetch(url) : fetch(url);
   // Miai を動かす Web Worker の集まり。席ごとに別のワーカーに割り振って並列に考えさせる
   const MiaiWorker = {
     ws: [], n: 0, wait: {}, bytes: null, next: 0,

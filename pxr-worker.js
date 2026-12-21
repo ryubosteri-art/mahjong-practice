@@ -1,25 +1,12 @@
 // pxr を画面とは別スレッドで動かす Web Worker
 const V = location.search;
-importScripts('ort/ort.wasm.min.js', 'pxr-core.js' + V);
+importScripts('ort/ort.wasm.min.js', 'pxr-core.js' + V, 'aidata.js' + V);
 ort.env.wasm.numThreads = 1;
 ort.env.wasm.wasmPaths = new URL('ort/', location.href).href;
 let core = null;
 
-// AI のデータは端末の Cache Storage に保存して、2回目からはそこから読む (名前は ui.js の AI_CACHE と同じ)
-const AI_CACHE = 'mj-ai-v1';
-async function aiFetch(url) {
-  const key = url.split('?')[0];
-  try {
-    if (self.caches) {
-      const c = await caches.open(AI_CACHE), hit = await c.match(key);
-      if (hit) return hit;
-      const res = await fetch(url);
-      if (res.ok) c.put(key, res.clone()).catch(() => { });
-      return res;
-    }
-  } catch (e) { }
-  return fetch(url);
-}
+// AI のデータは aidata.js で取る (端末に保存済みならそれ、なければ Cloudflare、ダメなら GitHub Pages)
+const aiFetch = url => self.AIData ? AIData.fetch(url) : fetch(url);
 async function fetchAll(files, onProgress) {
   // まとめて読み込み、全体の進み具合を返す
   const got = {}, done = {}, total = {};
