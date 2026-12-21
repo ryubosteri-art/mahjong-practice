@@ -101,7 +101,7 @@
   // 和了形の点数: 戻り値 S[stance][method][red] = [base, han, fu, yakuman]
   // stance: 0=ダマ 1=立直(riichi の値) / method: 0=ロン 1=ツモ / red: 赤の和了牌なら 1 翻足す
   function scoreCompleted(c, melds, tile, dora, ownedRed, seatWind, roundWind, riichi, o = {}) {
-    const T = TABLES, ippatsu = !!o.ippatsu, source = o.source || 0, firstDraw = !!o.firstDraw;
+    const T = o.T || TABLES, ippatsu = !!o.ippatsu, source = o.source || 0, firstDraw = !!o.firstDraw, nuki = o.nuki || 0;
     const codes = [0, 1, 2].map(s => { let v = 0; for (let i = 0; i < 9; i++) v += c[s * 9 + i] * POW5[i]; return v; });
     let honor = 0; for (let i = 0; i < 7; i++) honor += c[27 + i] * POW5[i];
     const states = [T.s6[codes[0]], T.s6[codes[1]], T.s6[codes[2]], T.s7[honor]];
@@ -159,7 +159,7 @@
       (full.every((v, t) => v === 0 || GREEN.has(t)) ? 1 : 0) + (honroutou && !honors ? 1 : 0) + (winds === 4 ? 1 : 0) +
       (winds === 3 && full.slice(27, 31).some(v => v === 2) ? 1 : 0) + (kans === 4 ? 1 : 0);
     const handHan = (tanyao ? 1 : 0) + 2 * (honroutou ? 1 : 0) + (suitsN === 1 ? (honors ? (closed ? 3 : 2) : (closed ? 6 : 5)) : 0) + 2 * (kans === 3 ? 1 : 0);
-    let visibleDora = 0; for (let t = 0; t < 34; t++) visibleDora += full[t] * dora[t]; for (const r of ownedRed) visibleDora += r ? 1 : 0;
+    let visibleDora = nuki * (1 + dora[30]); for (let t = 0; t < 34; t++) visibleDora += full[t] * dora[t]; for (const r of ownedRed) visibleDora += r ? 1 : 0;
     // 最良の候補を (stance, method, red) ごとに選ぶ
     const best = [[[null, null], [null, null]], [[null, null], [null, null]]];
     for (let ci = 0; ci < cands.length; ci++) {
@@ -434,6 +434,7 @@
       else consume[t] = t === tile ? (pon ? 2 : kind === 3 ? 3 : kind === 4 ? 4 : (kind === 5 || discard) ? 1 : 0) : 0;
     }
     const consumedRed = FIVES.map((f, i) => red[i] && consume[f] > 0 && (uses || consume[f] > c[f] - (red[i] ? 1 : 0) || kan));
+    if (kind === 11) for (let t = 0; t < 34; t++) consume[t] = t === 30 ? 1 : 0; // 北抜き (三人麻雀)
     c = c.map((v, t) => v - consume[t]);
     red = red.map((v, i) => v && !consumedRed[i]);
     const calledRed = call && s.round[LAST_RED] !== 0;
@@ -468,7 +469,8 @@
     }
     return { list: out, count: total };
   }
-  function layout(s) {
+  function layout(s, V) {
+    const three = V && V.seats === 3;
     const L = s.legal, n = L.length, lc = s.legal_count;
     const valid = L.map((_, i) => i < lc);
     const red = L.map(a => a[2] === 2 || a[2] === 4), disc = L.map(a => a[0] === 0 || a[0] === 6);
@@ -477,13 +479,14 @@
     const counts = L.map((a, i) => ((a[0] === 1 || a[0] === 2) ? calls[i].count : 1) * (valid[i] ? 1 : 0) * (rep[i] === i ? 1 : 0));
     const cum = []; counts.reduce((acc, v, i) => (cum[i] = acc + v), 0);
     const first = counts.map((v, i) => cum[i] - v), total = cum[n - 1];
-    const response = s.round[KIND] === 1 || s.round[KIND] === 2;
+    const response = s.round[KIND] === 1 || s.round[KIND] === 2 || (three && s.round[KIND] === 4);
+    const ROLES = three ? [0, 2, 2, 2, 3, 3, 1, 4, 5, 8, 6, 7] : ACTION_ROLES;
     let passA = 0; for (let i = 0; i < n; i++) if (L[i][0] === 9 && valid[i]) { passA = i; break; }
     const columns = L.map((a, i) => {
       if (!valid[i]) return [0, 0, 0, 0, 0, 0];
       let base = response && a[0] !== 9 ? passA : -1;
       if (a[0] === 6) { base = 0; for (let j = 0; j < n; j++) if (L[j][0] === 0 && L[j][1] === a[1] && L[j][2] === a[2] && valid[j]) { base = j; break; } }
-      return [0, first[rep[i]], counts[i], ACTION_ROLES[Math.max(a[0], 0)], base, rep[i]];
+      return [0, first[rep[i]], counts[i], ROLES[Math.max(a[0], 0)], base, rep[i]];
     });
     const trans = [];
     for (let t = 0; t < total; t++) {
@@ -523,13 +526,13 @@
     return R;
   }
   const TREL = tileRelations();
-  function relationCodes(attr, V) {
+  function relationCodes(attr, V, trel = TREL) {
     const N = attr.length, out = new Int32Array(N * N * 2);
     const type = i => i < 1 ? 0 : i < V.context ? 1 : i < V.fixed ? 2 : 3;
     const age0 = attr[0][2];
     for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
       const tq = type(i), tk = type(j), A = attr[i], B = attr[j];
-      const tqv = A[0], tkv = B[0], rel = TREL[Math.max(tqv - 1, 0)][Math.max(tkv - 1, 0)], both = tqv > 0 && tkv > 0;
+      const tqv = A[0], tkv = B[0], rel = trel[Math.max(tqv - 1, 0)][Math.max(tkv - 1, 0)], both = tqv > 0 && tkv > 0;
       const first = both && rel < 15 ? rel + 1 : 0, second = both && rel >= 15 ? rel - 14 : 0;
       const oq = A[1], ok = B[1];
       const seat = (oq > 0 && ok > 0 ? 1 + mod(ok - oq, V.seats) : 0) + (oq === 0 && ok > 0 ? V.seats + ok : 0) + (oq > 0 && ok === 0 ? 2 * V.seats + oq : 0);
@@ -655,7 +658,7 @@
     for (let i = 0; i < 4; i++) rel.push([0, i + 1, 0, h.declaration[i] + 1, h.lastDiscard[i] + 1, 0, 0, 0, 0]);
     for (let i = 0; i < 34; i++) rel.push([i + 1, 0, 0, 0, 0, 0, h.safety[1][p[i]], h.safety[2][p[i]], h.safety[3][p[i]]]);
     rel.push(...eventRel);
-    const lay = layout(s);
+    const lay = layout(s, V);
     const T = lay.count, A = s.legal.length;
     const TC = new Float64Array(T * 18), TS = new Float64Array(T * 6), TCode = new Int32Array(T * 39), DE = new Float64Array(T * 8);
     const shanten = new Array(T).fill(0), live = new Array(T).fill(0), delta = [], win = [];
@@ -689,6 +692,6 @@
     };
   }
 
-  const api = { loadTables, tokenize, distance, analyze, scoreCompleted, history, layout, bf16 };
+  const api = { loadTables, tokenize, distance, analyze, scoreCompleted, history, layout, bf16, hitChances, meldCount, meldsCount, applyAction, prior, relationCodes, normalBase, settle, ORPHANS, FIVES, R: { KIND, OBSERVER, DEALER, KYOKU, HONBA, KYOTAKU, WALL, TEMPORARY, LAST, LAST_SEAT, LAST_TILE, LAST_RED, RINSHAN, KAN_KIND, DEFERRED } };
   if (typeof module !== 'undefined') module.exports = api; else root.EpsilonTokenizer = api;
 })(typeof self !== 'undefined' ? self : this);
