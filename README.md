@@ -54,3 +54,18 @@ Miai は三人麻雀用のモデル `models/riichi-3p-2612.safetensors`(Miai Rii
 
 - 対局は天鳳形式 (tenhou.net/6 の JSON) で記録し、直近 30 対局ぶんをブラウザに保存します。終局画面か成績画面の「牌譜」から、コピー・ファイル保存・検討サイト (Miai Riichi Viewer / mjai.ekyu.moe / tenhou.net/6) へ渡せます。
 - 成績画面の「成績と牌譜を書き出す」で JSON ファイルに保存し、「読み込む」でほかの端末・ブラウザに移せます (同じ対局は重ねて読み込みません)。
+
+## Epsilon-Prism (対戦相手)
+
+対戦相手に [Epsilon-Prism](https://github.com/KoutaChan/Epsilon)（KoutaChan さん作）も選べます。四人麻雀 (v760) と三人麻雀 (u3-v413、天鳳三麻ルールで学習) に対応しています。
+
+- 非公式の Python/JAX 版 [EpsilonJAX](https://github.com/nanomena/EpsilonJAX)（nanomena ほか、GPL-3.0）を JavaScript に移植して、ブラウザだけで動かしています（`epsilon/`、`epsilon-worker.js`）。移植は EpsilonJAX の答え合わせ用データ（四麻 55 場面・三麻 40 場面）で、入力と選ぶ手がすべて一致することを確かめています。
+- モデルの重みは MIT（© 2026 KoutaChan、`epsilon/LICENSE-weights.txt`・`epsilon/LICENSE-weights-3p.txt`）。重みは float32 のまま並べ直しただけで、数値は変えていません。
+- 手の形の表 (`epsilon/data/hand-shape-*.bin`) は EpsilonJAX 同梱のもので、ShantenNumber (LGPL-3.0) と Nyanten (MIT) 由来です（`epsilon/NOTICE-EpsilonJAX.txt`）。
+- Epsilon の作者の希望により、オンライン対局での不正や賭け麻雀には使わないでください。
+
+## このサイトのライセンス
+
+Epsilon-Prism (GPL-3.0) を組み込んでいるため、このサイトのコードは **GNU General Public License v3.0** で公開しています（全文: [LICENSE](LICENSE)）。
+
+ただし、同梱している AI のモデル・推論エンジン・素材は、それぞれのライセンスに従います（上の各節を参照）。特に pxr の重みは CC BY-NC 4.0（非営利のみ）、Miai のモデルは Miai Model License 1.0 です。
