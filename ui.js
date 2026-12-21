@@ -273,9 +273,9 @@
     const dora = []; for (let i = 0; i < h.doraCount; i++) dora.push(h.doraInds[i]);
     return { round: G.roundName(), honba: G.honba, kyotaku: G.kyotaku, wall: h.wall.length, dora, doraKinds: doraKinds(), seats };
   }
-  // 打牌の効果音 (合成した「パチッ」を 3 種類、毎回少しずつ違う音に)。iPhone は画面を触ったときに音を許可する決まりがあるので、そのときに準備する
+  // 効果音: 打牌は合成した「パチッ」を 3 種類 (毎回少しずつ違う音に)、立直は「シュッ＋強打」、和了は「手牌を倒すパタパタ」。iPhone は画面を触ったときに音を許可する決まりがあるので、そのときに準備する
   const Sfx = {
-    ctx: null, bufs: null, loading: null, i: 0, VOL: 0.35,
+    ctx: null, bufs: null, extra: {}, loading: null, i: 0, VOL: 0.35,
     unlock() {
       if (!S.sfx) return;
       try {
@@ -283,14 +283,16 @@
         if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => { });
         if (!this.loading) this.loading = Promise.all([1, 2, 3].map(n => fetch('sound/discard' + n + '.wav' + (window.APP_VER ? '?v=' + window.APP_VER : '')).then(r => r.arrayBuffer()).then(b => new Promise((ok, ng) => this.ctx.decodeAudioData(b, ok, ng)))))
           .then(b => { this.bufs = b; }).catch(() => { this.loading = null; });
+        if (!this.extraLoading) this.extraLoading = Promise.all(['riichi', 'win'].map(k => fetch('sound/' + k + '.wav' + (window.APP_VER ? '?v=' + window.APP_VER : '')).then(r => r.arrayBuffer()).then(b => new Promise((ok, ng) => this.ctx.decodeAudioData(b, ok, ng))).then(buf => { this.extra[k] = buf; }))).catch(() => { this.extraLoading = null; });
       } catch (e) { }
     },
-    play() {
+    play(kind) {
       if (!S.sfx || !this.ctx || !this.bufs) return;
+      const buf = kind && this.extra[kind] || this.bufs[this.i++ % this.bufs.length];
       try {
         if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => { });
         const src = this.ctx.createBufferSource(), g = this.ctx.createGain();
-        src.buffer = this.bufs[this.i++ % this.bufs.length]; g.gain.value = this.VOL;
+        src.buffer = buf; g.gain.value = this.VOL;
         src.connect(g); g.connect(this.ctx.destination); src.start();
       } catch (e) { }
     },
@@ -1234,7 +1236,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
       say(`${G.roundName()}${G.honba ? ' ' + G.honba + '本場' : ''} スタート！あなたは${WIND(G.seatWind(S.me))}家、今${rk}位だよ`);
     }
     if (type === 'discard' && d.seat !== S.me && use3d()) await showPull(G, d);
-    if (type === 'discard') Sfx.play();
+    if (type === 'discard') Sfx.play(d.riichi ? 'riichi' : null);
     if (type === 'discard' && d.riichi) {
       say(d.seat === S.me ? '立直！がんばれ〜' : `${G.players[d.seat].name}が立直！危ない牌に気をつけて`);
       addLog(`${seatLabel(d.seat)} 立直 (宣言牌 ${MJ.tileName(d.tile)})`, 'rch');
@@ -1255,9 +1257,10 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     }
     if (type === 'result') {
       render();
+      if (d.kind === 'tsumo' || d.kind === 'ron') Sfx.play('win');
       if (d.kind === 'tsumo' || d.kind === 'ron') await callout(d.kind === 'tsumo' ? 'ツモ' : 'ロン', d.kind, d.winners.map(w => w.seat));
       // 流局: 最後の打牌を少し見せてから「流局」を出す
-      else if (d.kind === 'draw' || d.kind === 'abort') {
+      if (d.kind === 'draw' || d.kind === 'abort') {
         await sleep(1000);
         await callout(d.kind === 'draw' ? (d.nagashi && d.nagashi.length ? '流し満貫' : '流局') : d.reason, 'draw', d.kind === 'abort' ? [] : (d.nagashi || []));
       }
