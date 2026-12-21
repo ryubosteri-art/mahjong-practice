@@ -942,6 +942,84 @@
     for (const t of opp) cnt[t] = (cnt[t] || 0) + 1;
     return Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a] || a.localeCompare(b)).map(t => OPP_NAME[t] + (cnt[t] > 1 ? '×' + cnt[t] : '')).join('・');
   }
+  // ---------- 牌譜の保存・書き出し ----------
+  const PaifuStore = {
+    KEY: 'mj-paifu-v1', MAX: 30,
+    load() { try { return JSON.parse(localStorage.getItem(this.KEY) || '[]'); } catch (e) { return []; } },
+    save(list) {
+      // 容量がいっぱいなら古いものから消して入れ直す
+      for (;;) { try { localStorage.setItem(this.KEY, JSON.stringify(list)); return true; } catch (e) { if (list.length <= 1) return false; list = list.slice(1); } }
+    },
+    put(item) { const l = this.load().filter(x => x.id !== item.id); l.push(item); l.sort((a, b) => a.id - b.id); this.save(l.slice(-this.MAX)); },
+    get(id) { return this.load().find(x => x.id === id); },
+    // 対局中の牌譜を保存 (1局終わるごと)
+    keep() { if (S.rec && !S.rec.broken && S.rec.log.length) this.put(Object.assign({}, S.recInfo, { json: S.rec.json() })); }
+  };
+  const fmtAt = at => { const dt = new Date(at); return `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`; };
+  const modeLabel = g => `${g.n === 3 ? '三麻' : '四麻'}・${g.rule === 'tenhou' ? '天鳳' : '雀魂'}・${g.length === 2 ? '東南' : '東風'}`;
+  async function copyText(t) {
+    try { await navigator.clipboard.writeText(t); return true; } catch (e) { }
+    try { const ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); return ok; } catch (e) { return false; }
+  }
+  function download(name, text) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name;
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+  const ymd = at => { const d = new Date(at); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`; };
+  // 牌譜の画面: コピー・保存・検討サイトへ
+  function showPaifu(id) {
+    const g = PaifuStore.get(id), ov = $('#paifu');
+    if (!g) return;
+    const text = JSON.stringify(g.json);
+    const hands = g.json.log.length;
+    ov.innerHTML = `<div class="dlg pf"><h2>牌譜</h2>
+      <p class="pf-info">${fmtAt(g.at)} ・ ${modeLabel(g)} ・ ${hands}局${g.done ? ` ・ ${g.rank}位` : ' ・ 途中まで'}<br>検討サイトでは、席「<b>${esc(g.json.name[g.me])}</b>」を選んでください。</p>
+      <div class="pf-btns">
+        <a class="primary pf-a" data-site="miai" href="https://riichi.miai.moe/" target="_blank" rel="noopener">🧠 Miai で検討する</a>
+        ${g.n === 4 ? '<a class="stats-btn pf-a" data-site="mortal" href="https://mjai.ekyu.moe/" target="_blank" rel="noopener">🔍 Mortal で検討する</a>' : ''}
+        <a class="stats-btn pf-a" href="https://tenhou.net/6/#json=${encodeURIComponent(text)}" target="_blank" rel="noopener">▶ 天鳳の牌譜ビューアで再生</a>
+        <button class="stats-btn" data-pf="copy">📋 牌譜をコピー</button>
+        <button class="stats-btn" data-pf="file">💾 ファイルで保存</button>
+      </div>
+      <p class="pf-msg" id="pf-msg" aria-live="polite"></p>
+      <p class="st-note">牌譜は天鳳形式 (tenhou.net/6) です。「検討する」を押すと牌譜をコピーして検討サイトを開くので、サイトの入力欄に貼り付けて、席「${esc(g.json.name[g.me])}」を選んでください。${g.n === 4 ? 'Mortal (mjai.ekyu.moe) は「Custom log」に貼り付けます (四人麻雀のみ。東風戦は検討できないことがあります)。' : ''}直近${PaifuStore.MAX}対局ぶんをこの端末に保存しています。</p>
+      <div class="st-actions"><button class="primary" id="pf-close">閉じる</button></div></div>`;
+    ov.hidden = false;
+    const msg = t => { $('#pf-msg').textContent = t; };
+    ov.querySelectorAll('[data-pf]').forEach(b => b.onclick = async () => {
+      const k = b.dataset.pf;
+      if (k === 'file') { download(`麻雀練習卓_牌譜_${ymd(g.at)}.json`, text); return msg('ファイルを保存しました。'); }
+      const ok = await copyText(text);
+      msg(ok ? '牌譜をコピーしました。' : 'コピーできませんでした。「ファイルで保存」を使ってください。');
+    });
+    // 検討サイトのリンク: 押したときに牌譜をコピーしてから、新しいタブで開く (リンクなのでスマホでもブロックされない)
+    ov.querySelectorAll('[data-site]').forEach(a => a.onclick = () => {
+      copyText(text).then(ok => msg(ok ? '牌譜をコピーしました。開いたサイトの入力欄に貼り付けてください。' : 'コピーできませんでした。「ファイルで保存」して、サイトに読み込ませてください。'));
+    });
+    $('#pf-close').onclick = () => { ov.hidden = true; };
+  }
+  // 成績と牌譜のバックアップ (書き出し・読み込み)
+  function exportBackup() {
+    const data = { app: 'mahjong-practice', kind: 'backup', v: 1, at: new Date().toISOString(), stats: Stats.load(), paifu: PaifuStore.load() };
+    download(`麻雀練習卓_成績_${ymd(Date.now())}.json`, JSON.stringify(data));
+  }
+  function importBackup(file, done) {
+    const fr = new FileReader();
+    fr.onload = () => {
+      let d;
+      try { d = JSON.parse(fr.result); } catch (e) { return done('ファイルを読めませんでした（JSON ではありません）。'); }
+      if (!d || d.app !== 'mahjong-practice' || !d.stats || !Array.isArray(d.stats.games)) return done('麻雀練習卓の成績ファイルではないようです。');
+      const cur = Stats.load(), have = new Set(cur.games.map(g => g.id));
+      const add = d.stats.games.filter(g => g && typeof g.id === 'number' && !have.has(g.id));
+      cur.games = cur.games.concat(add).sort((a, b) => a.id - b.id); Stats.save(cur);
+      let pf = 0;
+      if (Array.isArray(d.paifu)) { const l = PaifuStore.load(), ids = new Set(l.map(x => x.id)); for (const x of d.paifu) if (x && x.json && !ids.has(x.id)) { l.push(x); pf++; } l.sort((a, b) => a.id - b.id); PaifuStore.save(l.slice(-PaifuStore.MAX)); }
+      const dup = d.stats.games.length - add.length;
+      done(add.length ? `${add.length}対局ぶんの成績を読み込みました${dup ? `（すでにあった${dup}対局は飛ばしました）` : ''}。${pf ? `牌譜も${pf}件読み込みました。` : ''}` : `新しい成績はありませんでした（このファイルの${dup}対局は、もう読み込まれています）。${pf ? `牌譜は${pf}件読み込みました。` : ''}`);
+    };
+    fr.onerror = () => done('ファイルを読めませんでした。');
+    fr.readAsText(file);
+  }
   function showStats(back) {
     const ov = $('#stats'), all = Stats.load().games;
     const f = showStats.f || (showStats.f = { opp: 'all', rule: 'all', n: 'all' });
@@ -958,9 +1036,10 @@
     const avg = (a, b) => b ? Math.round(a / b).toLocaleString() : '—';
     const card = (k, v, s) => `<div class="st-card"><div class="k">${k}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`;
     const bar = done.length ? `<div class="st-ranks">${ranks.map((n, i) => n ? `<span class="r${i + 1}" style="flex:${n}">${i + 1}位 ${n}</span>` : '').join('')}</div>` : '';
+    const pfIds = new Set(PaifuStore.load().map(x => x.id));
     const recent = gs.slice().reverse().slice(0, 10).map(g => {
       const dt = new Date(g.at), ds = `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
-      return `<tr><td>${ds}</td><td>${g.done ? `<b>${g.rank}位</b>` : '<span class="muted">途中まで</span>'}</td><td class="num">${g.score != null ? g.score.toLocaleString() + '点' : ''}</td><td>${esc(oppLabel(g.opp))}</td><td>${g.n === 3 ? '三麻・' : ''}${g.rule === 'tenhou' ? '天鳳' : '雀魂'}${g.length === 2 ? '・東南' : ''}</td></tr>`;
+      return `<tr><td>${ds}</td><td>${g.done ? `<b>${g.rank}位</b>` : '<span class="muted">途中まで</span>'}</td><td class="num">${g.score != null ? g.score.toLocaleString() + '点' : ''}</td><td>${esc(oppLabel(g.opp))}</td><td>${g.n === 3 ? '三麻・' : ''}${g.rule === 'tenhou' ? '天鳳' : '雀魂'}${g.length === 2 ? '・東南' : ''}</td><td>${pfIds.has(g.id) ? `<button class="mini" data-pfid="${g.id}">牌譜</button>` : ''}</td></tr>`;
     }).join('');
     const sel = (id, cur, opts) => `<select id="${id}">${opts.map(([v, l]) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
     ov.innerHTML = `<div class="dlg"><h2>成績</h2>
@@ -981,8 +1060,15 @@
       </div>
       ${bar}
       <table class="st-recent"><tbody>${recent}</tbody></table>` : '<p class="muted">まだ記録がありません。対局すると自動で記録されます。</p>'}
-      <p class="st-note">局ごとの数字は途中でやめた対局も含みます。順位は最後まで打った対局だけ。成績はこのブラウザの中だけに保存されます(ほかの端末とは共有されません)。</p>
+      <p class="st-note">局ごとの数字は途中でやめた対局も含みます。順位は最後まで打った対局だけ。成績と牌譜はこのブラウザの中に保存されます。ほかの端末やブラウザに移すときや、念のための控えには「書き出す」を使ってください。</p>
+      <div class="st-io"><button class="stats-btn" id="st-export">💾 成績と牌譜を書き出す</button><button class="stats-btn" id="st-import">📂 読み込む</button><input type="file" id="st-file" accept=".json,application/json" hidden></div>
+      <p class="pf-msg" id="st-msg" aria-live="polite">${esc(showStats.msg || '')}</p>
       <div class="st-actions"><button class="danger" id="st-reset">記録を消す</button><button class="primary" id="st-close">${back ? '戻る' : '閉じる'}</button></div></div>`;
+    showStats.msg = '';
+    ov.querySelectorAll('[data-pfid]').forEach(b => b.onclick = () => showPaifu(+b.dataset.pfid));
+    $('#st-export').onclick = exportBackup;
+    $('#st-import').onclick = () => $('#st-file').click();
+    $('#st-file').onchange = e => { const f = e.target.files[0]; if (f) importBackup(f, m => { showStats.msg = m; showStats(back); }); };
     ov.hidden = false;
     $('#st-opp').onchange = e => { f.opp = e.target.value; showStats(back); };
     $('#st-rule').onchange = e => { f.rule = e.target.value; showStats(back); };
@@ -990,7 +1076,7 @@
     $('#st-close').onclick = () => { ov.hidden = true; };
     $('#st-reset').onclick = () => {
       if (!$('#st-reset').dataset.sure) { $('#st-reset').dataset.sure = '1'; $('#st-reset').textContent = 'もう一度押すと全部消えます'; return; }
-      Stats.save({ games: [] });
+      Stats.save({ games: [] }); PaifuStore.save([]);
       // 対局中なら、その対局はここから先だけ数える
       if (Stats.cur && !Stats.cur.done) { Object.assign(Stats.cur, { hands: 0, win: 0, tsumo: 0, winPts: 0, dealin: 0, dealinPts: 0, riichi: 0, furo: 0, draw: 0, drawTen: 0 }); Stats.put(); }
       else Stats.cur = null;
@@ -1111,6 +1197,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
   }
   async function emitInner(type, d) {
     const G = S.G;
+    if (S.rec) { S.rec.onEvent(G, type, d); if (type === 'result') PaifuStore.keep(); if (type === 'gameover') { S.recInfo.done = true; S.recInfo.rank = d.ranking.indexOf(S.me) + 1; PaifuStore.keep(); } }
     if (S.miai) await S.miai.onEvent(G, type, d);
     if (S.pxr) await S.pxr.onEvent(G, type, d);
     Stats.onEvent(G, type, d);
@@ -1253,8 +1340,10 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     const tenhou = G.rule === 'tenhou', UMA = G.n === 3 ? [20, 0, -20] : [20, 10, -10, -20], RET = G.n === 3 ? 40000 : 30000, OKA = G.n === 3 ? 15 : 20;
     const pt = (s, i) => { const v = (G.players[s].score - RET) / 1000 + UMA[i] + (i === 0 ? OKA : 0); return (v > 0 ? '+' : '') + v.toFixed(1); };
     const rows = d.ranking.map((s, i) => `<tr class="${s === S.me ? 'me' : ''}"><td>${i + 1}位</td><td>${esc(G.players[s].name)}</td><td class="num"><b>${G.players[s].score.toLocaleString()}</b></td>${tenhou ? `<td class="num">${pt(s, i)}</td>` : ''}</tr>`).join('');
-    ov.innerHTML = `<div class="dlg"><h2>終局</h2><table class="scores">${rows}</table><div class="st-actions"><button class="stats-btn" id="go-stats">📊 成績を見る</button><button class="primary" id="again">新しく対局する</button></div></div>`;
+    ov.innerHTML = `<div class="dlg"><h2>終局</h2><table class="scores">${rows}</table><div class="st-actions"><button class="stats-btn" id="go-paifu">📄 牌譜・検討</button><button class="stats-btn" id="go-stats">📊 成績を見る</button><button class="primary" id="again">新しく対局する</button></div></div>`;
     $('#go-stats').onclick = () => showStats(true);
+    const pfId = S.recInfo && S.recInfo.id;
+    if (pfId && PaifuStore.get(pfId)) $('#go-paifu').onclick = () => showPaifu(pfId); else $('#go-paifu').hidden = true;
     ov.hidden = false;
     $('#again').onclick = () => { ov.hidden = true; $('#setup').hidden = false; };
   }
@@ -1360,6 +1449,9 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     $('#setup').hidden = true;
     S.G = new MJ.Game({ players: seats, agent, emit, length: +$('#length').value, rule: S.rule });
     Stats.startGame(S.G);
+    // 牌譜 (天鳳形式) の記録
+    S.rec = window.Paifu ? new Paifu.Recorder(MJ, { names: seats.map(p => p.name), length: +$('#length').value, title: '麻雀練習卓' }) : null;
+    S.recInfo = { id: Stats.cur.id, at: Stats.cur.at, n: NPL, rule: S.rule, length: +$('#length').value, me: S.me, opp: Stats.cur.opp, done: false };
     $('#subline').innerHTML = `<span>${NPL === 3 ? '三人' : '四人'}${$('#length').value === '2' ? '東南戦' : '東風戦'}</span><span>${S.rule === 'tenhou' ? '天鳳ルール準拠' : '雀魂ルール準拠'}</span><span>持ち時間なし</span>`;
     fitTable();
     S.log = []; S.convo = []; S.handsSeen = 0; $('#chat-log').innerHTML = '';

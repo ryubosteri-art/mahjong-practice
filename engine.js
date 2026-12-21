@@ -605,7 +605,7 @@ const MJ = (function () {
         w.pao = pao;
         for (let s = 0; s < N; s++) deltas[s] += delta[s];
         const P = h.P[w.seat];
-        winners.push({ seat: w.seat, tile: w.tile, result: r, pao: w.pao, hand: P.hand.slice(), melds: P.melds.map(m => Object.assign({}, m, { tiles: m.tiles.slice() })), riichi: P.riichi, gain: delta[w.seat] });
+        winners.push({ seat: w.seat, tile: w.tile, result: r, pao: w.pao, hand: P.hand.slice(), melds: P.melds.map(m => Object.assign({}, m, { tiles: m.tiles.slice() })), riichi: P.riichi, gain: delta[w.seat], delta: delta.slice(0, N) });
       });
       const before = this.players.map(p => p.score);
       this.kyotaku = 0;
