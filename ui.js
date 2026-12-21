@@ -5,8 +5,8 @@
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const WIND = k => MJ.NAMES[k];
   const KAN = ['一', '二', '三', '四', '五', '六', '七', '八', '九'];
-  const TYPE_ICON = { human: '🙂', cpu: '🎲', cpu2: '🔥', claude: '✨', miai: '🧠', pxr: '⚡' };
-  const TYPE_LABEL = { human: 'あなた', cpu: 'CPU 標準', cpu2: 'CPU 強め', claude: 'Claude', miai: 'Miai', pxr: 'pxr' };
+  const TYPE_ICON = { human: '🙂', cpu: '🎲', cpu2: '🔥', claude: '✨', miai: '🧠', pxr: '⚡', epsilon: '🔷' };
+  const TYPE_LABEL = { human: 'あなた', cpu: 'CPU 標準', cpu2: 'CPU 強め', claude: 'Claude', miai: 'Miai', pxr: 'pxr', epsilon: 'Epsilon' };
 
   // ---------- Miai (Web Worker で推論) ----------
   const AI_CACHE = window.AIData ? AIData.CACHE : 'mj-ai-v1';
@@ -80,6 +80,25 @@
         advise: async (game, seat, lines, legal, drawn) => { const r = await this.call({ op: 'advise', game, seat, lines, legal, drawn }); return { k: r.k, logits: r.logits }; }
       };
     }
+  };
+  // Epsilon-Prism (四人麻雀) を動かす Web Worker
+  const EpsWorker = {
+    w: null, n: 0, wait: {}, loading: null, onProgress: null,
+    call(msg) { return new Promise((res, rej) => { const id = ++this.n; this.wait[id] = { res, rej }; this.w.postMessage(Object.assign({ id }, msg)); }); },
+    load(onProgress) {
+      this.onProgress = onProgress;
+      if (!this.loading) {
+        this.w = new Worker('epsilon-worker.js' + (window.APP_VER ? '?v=' + window.APP_VER : ''));
+        this.w.onmessage = ({ data }) => {
+          if (data.progress != null) { this.onProgress && this.onProgress(data.progress); return; }
+          const p = this.wait[data.id]; if (!p) return; delete this.wait[data.id]; data.ok ? p.res(data) : p.rej(new Error(data.error));
+        };
+        this.w.onerror = e => { for (const id in this.wait) { this.wait[id].rej(new Error(e.message || 'epsilon worker error')); delete this.wait[id]; } };
+        this.loading = this.call({ op: 'load' }).catch(e => { this.loading = null; this.w.terminate(); throw e; });
+      }
+      return this.loading;
+    },
+    client() { return { decide: async state => (await this.call({ op: 'decide', state })).k }; }
   };
   const MB = window.MiaiBridge;
   const CPU_WAIT = { 1: 1600, 2: 1000, 3: 550, 4: 250, 5: 0 };
@@ -969,7 +988,7 @@
       }
     }
   };
-  const OPP_NAME = { miai: 'Miai', pxr: 'pxr', cpu2: 'CPU 強め', cpu: 'CPU 標準', claude: 'Claude' };
+  const OPP_NAME = { miai: 'Miai', pxr: 'pxr', epsilon: 'Epsilon', cpu2: 'CPU 強め', cpu: 'CPU 標準', claude: 'Claude' };
   function oppLabel(opp) {
     const cnt = {};
     for (const t of opp) cnt[t] = (cnt[t] || 0) + 1;
@@ -1140,6 +1159,7 @@
       if (req.type === 'turn') { MIAI_T.push(performance.now() - t0); if (MIAI_T.length > 24) MIAI_T.shift(); }
     }
     if (p.type === 'pxr' && S.pxr) r = await S.pxr.decide(S.G, seat, req);
+    if (p.type === 'epsilon' && S.eps) r = await S.eps.decide(S.G, seat, req);
     if (!r) r = MJ.cpuDecide(S.G, seat, req, p.type !== 'cpu');
     if (req.type === 'turn') await sleep(Math.max(0, paceTarget(p.type) - (performance.now() - t0)));
     return r;
@@ -1233,6 +1253,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     if (S.rec) { S.rec.onEvent(G, type, d); if (type === 'result') PaifuStore.keep(); if (type === 'gameover') { S.recInfo.done = true; S.recInfo.rank = d.ranking.indexOf(S.me) + 1; PaifuStore.keep(); } }
     if (S.miai) await S.miai.onEvent(G, type, d);
     if (S.pxr) await S.pxr.onEvent(G, type, d);
+    if (S.eps) await S.eps.onEvent(G, type, d);
     Stats.onEvent(G, type, d);
     if (type === 'handStart') {
       S.reserve = null; S.handOrder = null;
@@ -1418,7 +1439,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
   }
   async function start() {
     const NPL = +$('#players').value === 3 ? 3 : 4;
-    const types = ['opp1', 'opp2', 'opp3'].slice(0, NPL - 1).map(id => $('#' + id).value).map(t => NPL === 3 && t === 'pxr' ? 'miai' : t);
+    const types = ['opp1', 'opp2', 'opp3'].slice(0, NPL - 1).map(id => $('#' + id).value).map(t => NPL === 3 && (t === 'pxr' || t === 'epsilon') ? 'miai' : t);
     S.setup = { opp1: $('#opp1').value, opp2: $('#opp2').value, opp3: $('#opp3').value, assist: $('#assist').value, length: $('#length').value };
     S.freq = $('#freq').value; $('#freq2').value = S.freq; syncCoach(); S.tier = $('#tier').value; S.oppTier = $('#oppTier').value; S.rule = $('#rule').value; S.players = +$('#players').value === 3 ? 3 : 4; saveSettings();
     S.me = Math.floor(Math.random() * NPL);
@@ -1480,6 +1501,28 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
           seats.forEach(p => { if (p.type === 'pxr') { p.type = 'cpu2'; p.name = p.name.replace('pxr', 'CPU 強め'); } });
           S.assistPxr = false;
           alertBox('pxr を読み込めなかったので、' + (seats.some(p => p.name.includes('CPU 強め')) ? 'CPU 強めと' : '') + '簡易エンジンで始めました。');
+          break;
+        }
+      }
+      } finally { btn.disabled = false; btn.textContent = label; }
+    }
+    S.eps = null;
+    const epsSeats = seats.map((p, s) => s).filter(s => seats[s].type === 'epsilon');
+    if (epsSeats.length) {
+      const btn = $('#start'), label = btn.textContent;
+      btn.disabled = true;
+      try {
+      for (;;) {
+        try {
+          btn.textContent = 'Epsilon を読み込み中…';
+          await EpsWorker.load(p => { btn.textContent = `Epsilon を読み込み中… ${Math.round(p * 100)}%`; });
+          S.eps = new window.EpsilonBridge.EpsilonTable(MJ, EpsWorker.client(), epsSeats, { onError: e => { console.warn(e); addLog('Epsilon でエラーが起きたので、この対局の残りは CPU 強めで代打ちします', 'warn'); } });
+          break;
+        } catch (e) {
+          console.error(e);
+          if (await loadFailChoice('Epsilon', e) === 'retry') continue;
+          seats.forEach(p => { if (p.type === 'epsilon') { p.type = 'cpu2'; p.name = p.name.replace('Epsilon', 'CPU 強め'); } });
+          alertBox('Epsilon を読み込めなかったので、CPU 強めで始めました。');
           break;
         }
       }
@@ -1581,7 +1624,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     const syncPlayers = () => {
       const three = $('#players').value === '3';
       $('#opp3row').hidden = three; $('#sanma-note').hidden = !three;
-      ['opp1', 'opp2'].forEach(id => { const sel = $('#' + id), o = sel.querySelector('option[value="pxr"]'); o.disabled = three; if (three && sel.value === 'pxr') sel.value = 'miai'; });
+      ['opp1', 'opp2'].forEach(id => { const sel = $('#' + id); for (const v of ['pxr', 'epsilon']) { const o = sel.querySelector(`option[value="${v}"]`); if (!o) continue; o.disabled = three; if (three && sel.value === v) sel.value = 'miai'; } });
     };
     $('#players').value = String(S.players || 4);
     // 前回の対局設定 (相手・推奨手・長さ) を戻す
@@ -1591,7 +1634,8 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     const syncNote = () => {
       const three = $('#players').value === '3', opps = ['opp1', 'opp2'].concat(three ? [] : ['opp3']).map(id => $('#' + id).value), as = $('#assist').value;
       const miai = opps.includes('miai') || as === 'miai' || (as === 'pxr' && three), pxr = !three && (opps.includes('pxr') || as === 'pxr');
-      const parts = [miai && 'Miai 約55MB', pxr && 'pxr 約60MB'].filter(Boolean);
+      const eps = !three && opps.includes('epsilon');
+      const parts = [miai && 'Miai 約55MB', pxr && 'pxr 約60MB', eps && 'Epsilon 約14MB'].filter(Boolean);
       $('#dl-note').textContent = parts.length ? `最初に AI のデータを読み込みます（${parts.join('・')}）。一度読み込むと端末に保存されるので、2回目からはすぐ始まります（ブラウザのデータを消したときや、空き容量が少ないときは読み込み直しになります）。モバイル回線のときはご注意ください。` : 'この設定では、追加のデータ読み込みはありません。';
     };
     ['opp1', 'opp2', 'opp3', 'assist'].forEach(id => $('#' + id).addEventListener('change', syncNote));
