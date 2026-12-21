@@ -1,0 +1,85 @@
+Unofficial JAX port of Epsilon-Prism (KoutaChan/Epsilon, commit 6a3698f), GPL-3.0; Epsilon-Prism v760 weights © KoutaChan, MIT
+
+Port modifications copyright (c) 2026 EpsilonJAX contributors.
+The 2026-11-18 packed conditional batching implementation follows the
+GPL-3.0-only AlphaJongJAX batching.guarded design at revision 4f6fd3c
+(alphajongjax/batching.py), adapted to exact Epsilon transition/scoring jobs.
+No AlphaJong lookup tables, heuristic features or policy values are imported.
+The Python port and Java export tools are distributed under GPL-3.0-only.
+The weights are loaded externally. Their upstream license follows.
+
+MIT License
+
+Copyright (c) 2026 KoutaChan
+
+This license applies to the Epsilon-Prism v760 model weights in this folder
+(policy.json, m0/model.json, m0/weights.bin). The Epsilon source code is
+licensed separately under the GNU General Public License v3.0.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Phase 2 hand-shape data and derived algorithms
+
+epsilonjax/data/hand-shape-v4.bin is an UNMODIFIED copy of
+epsilon-common/src/main/resources/calculate/hand-shape-v4.bin from
+KoutaChan/Epsilon, revision 6a3698f. The EpsilonJAX table reader, gathers,
+decomposition scorer and feature port were modified on 2026-11-16.
+The upstream source revision and resource path identify the exact source;
+the table's original CRC32 is checked by epsilonjax/shape.py.
+
+Epsilon's hand-shape implementation and generated table derive from:
+- Shanten Number by tomohxx, GNU LGPL version 3:
+  https://github.com/tomohxx/shanten-number
+  The complete LGPL-3 text is in LICENSES/ShantenNumber-LGPL-3.0.txt;
+  the accompanying GPL-3 text is in LICENSE. Preserve those notices and
+  provide corresponding source when redistributing covered derivatives.
+- Nyanten by Cryolite, MIT (copyright (c) 2024 Cryolite):
+  https://github.com/Cryolite/nyanten
+  The complete upstream license and exception list are in LICENSES/Nyanten.md.
+  No Nyanten GPL test sources are included in EpsilonJAX.
+
+Source provenance: https://github.com/KoutaChan/Epsilon/tree/6a3698f
+The standalone port is distributed under GPL-3.0-only; this does not remove
+the above third-party notices or license texts. The model weights retain
+their separate MIT license above. No evaluator or private engine code is used.
+
+Epsilon-Prism 3P stage 1
+
+The explicit 3P v413 shape/schema descriptors, typed backbone, candidate reread,
+seven-gate model and Java reference exporter port KoutaChan/Epsilon revision
+c3b4683dcc6c3dee29177c9f6e57f536078446d8, modified 2026-11-20 by EpsilonJAX
+contributors, GPL-3.0-only. Constructed3P.java adapts the upstream GPL Scenes.java
+and PlayedScene.java helpers, replacing random wall filling with physical-ID
+order. No model weights are redistributed here.
+The externally downloaded epsilon-prism-3p-u3-v413 weights retain their own MIT
+LICENSE in the release policy directory. Existing third-party notices above
+continue to apply. Source: https://github.com/KoutaChan/Epsilon/tree/c3b4683dcc6c3dee29177c9f6e57f536078446d8
+
+Epsilon-Prism 3P stage 2
+
+epsilonjax/data/hand-shape-3p.bin is an UNMODIFIED copy of
+epsilon-mahjong/src/main/resources/shape/hand-shape.bin at the same pinned
+c3b4683dcc6c3dee29177c9f6e57f536078446d8 revision. Compressed SHA-256:
+05932e2f66903a9395dd1b5ca7d65d60d058b9f5d1a8bcf0a7bb79c7776236b4.
+The new eleven-section reader, decoded decomposition views, three-player
+state/history, rule projections, feature/tokenizer port and Java state/score
+probes were adapted on 2026-11-20 by EpsilonJAX contributors, GPL-3.0-only.
+The Shanten Number and Nyanten notices and license texts above are retained.
+No v760 table bytes were changed. Hidden wall/ura tiles are never inputs to the
+observation tokenizer; optional supplied ura weights are for standalone scoring.
