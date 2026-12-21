@@ -1491,6 +1491,28 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
       document.body.appendChild(ov); ov.querySelector('[data-c="retry"]').focus();
     });
   }
+  // 使うときに初めて AI のデータを読み込む窓口 (推奨手を対局中に切り替えたとき用)
+  function lazyClient(kind, mode) {
+    const prog = name => p => { const el = document.querySelector('#engine .miai-wait'); if (el) el.textContent = `${name} を読み込み中… ${Math.round(p * 100)}%`; };
+    const ready = () => kind === 'pxr' ? PxrWorker.load(prog('pxr')) : EpsWorker.load(prog('Epsilon'), mode);
+    const cl = () => kind === 'pxr' ? PxrWorker.client() : EpsWorker.client();
+    return { decide: async (...a) => { await ready(); return cl().decide(...a); }, advise: async (...a) => { await ready(); return cl().advise(...a); } };
+  }
+  // アシスタント欄の「推奨手」: 対局中に切り替える。Miai は対局開始時に読み込んだときだけ選べる
+  function syncAssist2() {
+    const sel = $('#assist2'); if (!sel) return;
+    const three = (S.G ? S.G.n : S.players) === 3, miaiOK = !!(S.miai && S.miai.seats.includes(S.me));
+    sel.querySelector('option[value="pxr"]').disabled = three;
+    sel.querySelector('option[value="miai"]').disabled = !miaiOK;
+    sel.value = S.assistPxr ? 'pxr' : S.assistEps ? 'epsilon' : S.assistMiai && miaiOK ? 'miai' : 'engine';
+  }
+  function switchAssist(v) {
+    S.assistPxr = v === 'pxr'; S.assistEps = v === 'epsilon'; S.assistMiai = v === 'miai';
+    if (S.pxr && v === 'pxr') S.pxr.broken = false;
+    if (S.eps && v === 'epsilon') S.eps.broken = false;
+    $('#assist').value = v; if (S.setup) S.setup.assist = v; saveSettings();
+    if (S.pending && S.pending.seat === S.me) startAdvice();
+  }
   async function start() {
     const NPL = +$('#players').value === 3 ? 3 : 4;
     const types = ['opp1', 'opp2', 'opp3'].slice(0, NPL - 1).map(id => $('#' + id).value).map(t => NPL === 3 && t === 'pxr' ? 'miai' : t);
@@ -1539,8 +1561,9 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
       } finally { btn.disabled = false; btn.textContent = label; }
     }
     S.pxr = null;
-    const pxrSeats = seats.map((p, s) => s).filter(s => seats[s].type === 'pxr' || (s === S.me && S.assistPxr));
-    if (pxrSeats.length) {
+    // 推奨手は対局中に切り替えられるので、自分の席はいつも入れておく (データの読み込みは、使うときまで待つ)
+    const pxrSeats = seats.map((p, s) => s).filter(s => seats[s].type === 'pxr' || (s === S.me && NPL === 4));
+    if (pxrSeats.some(s => seats[s].type === 'pxr') || S.assistPxr) {
       const btn = $('#start'), label = btn.textContent;
       btn.disabled = true;
       try {
@@ -1561,9 +1584,10 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
       }
       } finally { btn.disabled = false; btn.textContent = label; }
     }
+    if (!S.pxr && NPL === 4) S.pxr = new window.PxrBridge.PxrTable(MJ, lazyClient('pxr'), pxrSeats, { onError: e => { console.warn(e); addLog('pxr を使えなかったので、推奨手は簡易エンジンにします', 'warn'); } });
     S.eps = null;
-    const epsSeats = seats.map((p, s) => s).filter(s => seats[s].type === 'epsilon' || (s === S.me && S.assistEps));
-    if (epsSeats.length) {
+    const epsSeats = seats.map((p, s) => s).filter(s => seats[s].type === 'epsilon' || s === S.me);
+    if (epsSeats.some(s => seats[s].type === 'epsilon') || S.assistEps) {
       const btn = $('#start'), label = btn.textContent;
       btn.disabled = true;
       try {
@@ -1584,6 +1608,8 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
       }
       } finally { btn.disabled = false; btn.textContent = label; }
     }
+    if (!S.eps) S.eps = new window.EpsilonBridge.EpsilonTable(MJ, lazyClient('epsilon', NPL === 3 ? '3p' : '4p'), epsSeats, { onError: e => { console.warn(e); addLog('Epsilon を使えなかったので、推奨手は簡易エンジンにします', 'warn'); } });
+    syncAssist2();
     $('#setup').hidden = true;
     S.G = new MJ.Game({ players: seats, agent, emit, length: +$('#length').value, rule: S.rule });
     Stats.startGame(S.G);
@@ -1702,6 +1728,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     $('#speed').onchange = e => { S.speedLv = +e.target.value; $('#speed-lab').textContent = speedName(S.speedLv); saveSettings(); };
     $('#hint').onchange = e => { S.hint = e.target.checked; saveSettings(); render(); };
     $('#freq2').value = S.freq;
+    $('#assist2').onchange = e => switchAssist(e.target.value);
     $('#freq2').onchange = e => { S.freq = e.target.value; $('#freq').value = S.freq; saveSettings(); syncCoach(); if (S.analysis && S.pending) sayAdvice(S.analysis); };
     syncCoach();
     $('#chat-form').addEventListener('submit', e => { e.preventDefault(); const q = $('#chat-in').value.trim(); if (q) { $('#chat-in').value = ''; coach('question', q); } });
