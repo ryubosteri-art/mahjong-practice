@@ -85,20 +85,20 @@
   const EpsWorker = {
     w: null, n: 0, wait: {}, loading: null, onProgress: null,
     call(msg) { return new Promise((res, rej) => { const id = ++this.n; this.wait[id] = { res, rej }; this.w.postMessage(Object.assign({ id }, msg)); }); },
-    load(onProgress) {
-      this.onProgress = onProgress;
-      if (!this.loading) {
+    mode: '4p',
+    load(onProgress, mode = '4p') {
+      this.onProgress = onProgress; this.mode = mode;
+      if (!this.w) {
         this.w = new Worker('epsilon-worker.js' + (window.APP_VER ? '?v=' + window.APP_VER : ''));
         this.w.onmessage = ({ data }) => {
           if (data.progress != null) { this.onProgress && this.onProgress(data.progress); return; }
           const p = this.wait[data.id]; if (!p) return; delete this.wait[data.id]; data.ok ? p.res(data) : p.rej(new Error(data.error));
         };
         this.w.onerror = e => { for (const id in this.wait) { this.wait[id].rej(new Error(e.message || 'epsilon worker error')); delete this.wait[id]; } };
-        this.loading = this.call({ op: 'load' }).catch(e => { this.loading = null; this.w.terminate(); throw e; });
       }
-      return this.loading;
+      return this.call({ op: 'load', mode }).catch(e => { this.w.terminate(); this.w = null; throw e; });
     },
-    client() { return { decide: async state => (await this.call({ op: 'decide', state })).k }; }
+    client() { const mode = this.mode; return { decide: async state => (await this.call({ op: 'decide', state, mode })).k }; }
   };
   const MB = window.MiaiBridge;
   const CPU_WAIT = { 1: 1600, 2: 1000, 3: 550, 4: 250, 5: 0 };
@@ -1439,7 +1439,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
   }
   async function start() {
     const NPL = +$('#players').value === 3 ? 3 : 4;
-    const types = ['opp1', 'opp2', 'opp3'].slice(0, NPL - 1).map(id => $('#' + id).value).map(t => NPL === 3 && (t === 'pxr' || t === 'epsilon') ? 'miai' : t);
+    const types = ['opp1', 'opp2', 'opp3'].slice(0, NPL - 1).map(id => $('#' + id).value).map(t => NPL === 3 && t === 'pxr' ? 'miai' : t);
     S.setup = { opp1: $('#opp1').value, opp2: $('#opp2').value, opp3: $('#opp3').value, assist: $('#assist').value, length: $('#length').value };
     S.freq = $('#freq').value; $('#freq2').value = S.freq; syncCoach(); S.tier = $('#tier').value; S.oppTier = $('#oppTier').value; S.rule = $('#rule').value; S.players = +$('#players').value === 3 ? 3 : 4; saveSettings();
     S.me = Math.floor(Math.random() * NPL);
@@ -1515,7 +1515,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
       for (;;) {
         try {
           btn.textContent = 'Epsilon を読み込み中…';
-          await EpsWorker.load(p => { btn.textContent = `Epsilon を読み込み中… ${Math.round(p * 100)}%`; });
+          await EpsWorker.load(p => { btn.textContent = `Epsilon を読み込み中… ${Math.round(p * 100)}%`; }, NPL === 3 ? '3p' : '4p');
           S.eps = new window.EpsilonBridge.EpsilonTable(MJ, EpsWorker.client(), epsSeats, { onError: e => { console.warn(e); addLog('Epsilon でエラーが起きたので、この対局の残りは CPU 強めで代打ちします', 'warn'); } });
           break;
         } catch (e) {
@@ -1624,7 +1624,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     const syncPlayers = () => {
       const three = $('#players').value === '3';
       $('#opp3row').hidden = three; $('#sanma-note').hidden = !three;
-      ['opp1', 'opp2'].forEach(id => { const sel = $('#' + id); for (const v of ['pxr', 'epsilon']) { const o = sel.querySelector(`option[value="${v}"]`); if (!o) continue; o.disabled = three; if (three && sel.value === v) sel.value = 'miai'; } });
+      ['opp1', 'opp2'].forEach(id => { const sel = $('#' + id); for (const v of ['pxr']) { const o = sel.querySelector(`option[value="${v}"]`); if (!o) continue; o.disabled = three; if (three && sel.value === v) sel.value = 'miai'; } });
     };
     $('#players').value = String(S.players || 4);
     // 前回の対局設定 (相手・推奨手・長さ) を戻す
@@ -1634,8 +1634,8 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     const syncNote = () => {
       const three = $('#players').value === '3', opps = ['opp1', 'opp2'].concat(three ? [] : ['opp3']).map(id => $('#' + id).value), as = $('#assist').value;
       const miai = opps.includes('miai') || as === 'miai' || (as === 'pxr' && three), pxr = !three && (opps.includes('pxr') || as === 'pxr');
-      const eps = !three && opps.includes('epsilon');
-      const parts = [miai && 'Miai 約55MB', pxr && 'pxr 約60MB', eps && 'Epsilon 約14MB'].filter(Boolean);
+      const eps = opps.includes('epsilon');
+      const parts = [miai && 'Miai 約55MB', pxr && 'pxr 約60MB', eps && (three ? 'Epsilon 約19MB' : 'Epsilon 約14MB')].filter(Boolean);
       $('#dl-note').textContent = parts.length ? `最初に AI のデータを読み込みます（${parts.join('・')}）。一度読み込むと端末に保存されるので、2回目からはすぐ始まります（ブラウザのデータを消したときや、空き容量が少ないときは読み込み直しになります）。モバイル回線のときはご注意ください。` : 'この設定では、追加のデータ読み込みはありません。';
     };
     ['opp1', 'opp2', 'opp3', 'assist'].forEach(id => $('#' + id).addEventListener('change', syncNote));

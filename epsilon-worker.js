@@ -1,29 +1,41 @@
-// Epsilon-Prism を画面とは別スレッドで動かす Web Worker (四人麻雀)
+// Epsilon-Prism を画面とは別スレッドで動かす Web Worker (四人麻雀 v760 / 三人麻雀 u3-v413)
 // SPDX-License-Identifier: GPL-3.0-only
 const V = location.search;
-importScripts('aidata.js' + V, 'epsilon/model.js' + V, 'epsilon/tokenizer.js' + V);
-let P = null;
+importScripts('aidata.js' + V, 'epsilon/model.js' + V, 'epsilon/tokenizer.js' + V, 'epsilon/tokenizer3p.js' + V);
+const P = {};
 let queue = Promise.resolve();
 self.onmessage = e => { queue = queue.then(() => handle(e)); };
+const FILES = {
+  '4p': { w: 'w4p.json', b: 'w4p.bin', t: 'hand-shape-v4.bin', weight: [0.01, 0.52, 0.47] },
+  '3p': { w: 'w3p.json', b: 'w3p.bin', t: 'hand-shape-3p.bin', weight: [0.01, 0.97, 0.02] },
+};
+async function gunzip(bytes) {
+  const s = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Uint8Array(await new Response(s).arrayBuffer());
+}
 async function handle({ data: m }) {
   const reply = body => self.postMessage(Object.assign({ id: m.id }, body));
   try {
+    const mode = m.mode === '3p' ? '3p' : '4p';
     if (m.op === 'load') {
-      if (!P) {
-        const base = new URL('epsilon/data/', location.href).href, files = ['w4p.json', 'w4p.bin', 'hand-shape-v4.bin'], got = {};
-        const w = { 'w4p.json': 0.01, 'w4p.bin': 0.52, 'hand-shape-v4.bin': 0.47 }, prog = {};
-        const tick = () => self.postMessage({ progress: Object.keys(w).reduce((a, k) => a + (prog[k] || 0) * w[k], 0) });
-        await Promise.all(files.map(async f => { got[f] = await AIData.bytes(base + f, x => { prog[f] = x; tick(); }); prog[f] = 1; tick(); }));
-        EpsilonTokenizer.loadTables(got['hand-shape-v4.bin']);
-        const b = got['w4p.bin'];
-        P = EpsilonModel.params(JSON.parse(new TextDecoder().decode(got['w4p.json'])), new Float32Array(b.buffer, b.byteOffset, b.byteLength / 4));
+      if (!P[mode]) {
+        const f = FILES[mode], base = new URL('epsilon/data/', location.href).href, prog = [0, 0, 0];
+        const tick = () => self.postMessage({ progress: prog.reduce((a, x, i) => a + x * f.weight[i], 0) });
+        const get = (name, i) => AIData.bytes(base + name, x => { prog[i] = x; tick(); }).then(b => { prog[i] = 1; tick(); return b; });
+        const [wj, wb, tb] = await Promise.all([get(f.w, 0), get(f.b, 1), get(f.t, 2)]);
+        if (mode === '3p') EpsilonTokenizer3P.loadTables(await gunzip(tb)); else EpsilonTokenizer.loadTables(tb);
+        P[mode] = EpsilonModel.params(JSON.parse(new TextDecoder().decode(wj)), new Float32Array(wb.buffer, wb.byteOffset, wb.byteLength / 4));
       }
       return reply({ ok: true });
     }
     if (m.op === 'decide') {
+      if (mode === '3p') {
+        const B = EpsilonTokenizer3P.tokenize(m.state, EpsilonModel.PRISM_3P);
+        const r = EpsilonModel.forward(P[mode], B, EpsilonModel.PRISM_3P);
+        return reply({ ok: true, k: EpsilonTokenizer3P.playedIndex(m.state, r.chosen) });
+      }
       const B = EpsilonTokenizer.tokenize(m.state, EpsilonModel.V760);
-      const r = EpsilonModel.forward(P, B);
-      return reply({ ok: true, k: r.chosen });
+      return reply({ ok: true, k: EpsilonModel.forward(P[mode], B).chosen });
     }
     reply({ ok: false, error: 'unknown op' });
   } catch (e) { reply({ ok: false, error: String(e && e.stack || e) }); }

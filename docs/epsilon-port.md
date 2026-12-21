@@ -13,8 +13,11 @@
 - `epsilon-worker.js` + ui.js: 対戦相手に「Epsilon-Prism」(四人麻雀のみ)。ブラウザで 3 局、エラーなし。
 - 1 回の判断は 0.15〜0.3 秒 (PC)。データは約 14MB (重み 7MB + 手の形の表 6.7MB)。
 
+- 三人麻雀 (u3-v413) も移植済み (12/21): model.js の typed 版 (reread 層・context/tile 別 FFN)、`epsilon/tokenizer3p.js`、ブリッジの state v2。
+  Python 版の 40 場面で全入力・選択が一致。三麻の半荘 2 回 (465 判断) エラーなし、ブリッジの 50 場面が Python の validate を通り選択一致。
+  手の形の表 hand-shape-3p.bin は gzip のまま置き、ワーカーで DecompressionStream で解く。データは約 19MB。
+
 ## 残り
-- 三人麻雀 (3P u3-v413): model.js の typed 版 (reread 層・context/tile で別 FFN)、tokenizer3p / features3p / legal3p / state3p / shape3p の移植。
 - データを Cloudflare に置く (今は GitHub から読む)。files.json に epsilon/data/* を追加。
 - main に合流するとき: リポジトリ直下に GPL-3.0 の LICENSE を置く。README にクレジット。
 - 推奨手 (アシスタント) に Epsilon を入れるかは未定。
