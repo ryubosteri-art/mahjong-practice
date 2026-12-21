@@ -22,13 +22,10 @@
       return new Promise((res, rej) => { const id = ++this.n; this.wait[id] = { res, rej }; w.postMessage(Object.assign({ id }, msg)); });
     },
     async fetchBytes(url, onProgress) {
-      const res = await aiFetch(url);
+      if (window.AIData) return AIData.bytes(url, onProgress);
+      const res = await fetch(url);
       if (!res.ok) throw new Error(url + ' を読み込めません (' + res.status + ')');
-      const total = +res.headers.get('content-length') || 0;
-      if (!res.body || !total) return new Uint8Array(await res.arrayBuffer());
-      const chunks = [], reader = res.body.getReader(); let got = 0;
-      for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); got += value.length; onProgress && onProgress(Math.min(1, got / total)); }
-      const out = new Uint8Array(got); let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; } return out;
+      return new Uint8Array(await res.arrayBuffer());
     },
     // mode: '4p' (四人麻雀) / '3p' (三人麻雀)。モデルが違うので、切り替えたらワーカーを作り直す
     // 読み込みに失敗したら全部捨てて、次はまっさらな状態から読み直す

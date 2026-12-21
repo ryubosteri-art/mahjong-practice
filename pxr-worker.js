@@ -12,14 +12,9 @@ async function fetchAll(files, onProgress) {
   const got = {}, done = {}, total = {};
   const tick = () => { const t = Object.values(total).reduce((a, b) => a + b, 0) || 1; onProgress(Object.values(done).reduce((a, b) => a + b, 0) / t); };
   await Promise.all(Object.entries(files).map(async ([k, url]) => {
-    const res = await aiFetch(url);
-    if (!res.ok) throw new Error(url + ' を読み込めません (' + res.status + ')');
-    total[k] = +res.headers.get('content-length') || 1e6; done[k] = 0;
-    if (!res.body) { got[k] = new Uint8Array(await res.arrayBuffer()); done[k] = total[k]; tick(); return; }
-    const chunks = [], reader = res.body.getReader(); let n = 0;
-    for (;;) { const { done: d, value } = await reader.read(); if (d) break; chunks.push(value); n += value.length; done[k] = Math.min(n, total[k]); tick(); }
-    const out = new Uint8Array(n); let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; }
-    got[k] = out;
+    done[k] = 0; total[k] = 1e6;
+    got[k] = await AIData.bytes(url, (f, t) => { if (t) total[k] = t; done[k] = f * total[k]; tick(); });
+    done[k] = total[k]; tick();
   }));
   return got;
 }
