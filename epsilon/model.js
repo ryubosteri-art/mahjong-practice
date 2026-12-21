@@ -13,8 +13,23 @@
     TILE: { embedded: [0, 1, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15], flags: [2, 3, 7, 8, 16, 17], offsets: [0, 35, 44, 49, 54, 63, 67, 71, 75, 78, 81, 84] },
     TRANSITION: { embedded: [0, 1, 2, 3, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17], flags: [4, 5], offsets: [0, 12, 47, 53, 92, 100, 110, 118, 133, 168, 182, 186, 210, 224, 236, 249] },
   };
-  const V760 = { name: 'v760', seats: 4, tiles: 34, depth: 2, roles: 8, turnRoles: [3, 4, 6], typed: false };
-  V760.context = 1 + V760.seats; V760.fixed = V760.context + V760.tiles;
+  // 三人麻雀 (u3-v413) の分類の幅。埋め込みにする列と、0/1 のまま使う列 (flags) に分ける
+  function pack3(vocab, flags) {
+    const offsets = []; let o = 0; for (const w of vocab) { offsets.push(o); o += w; }
+    const embedded = vocab.map((_, i) => i).filter(i => !flags.includes(i));
+    return { embedded, flags, offsets: embedded.map(i => offsets[i]) };
+  }
+  const SCHEMA_3P = {
+    ROUND: pack3([6, 4, 10, 17, 17, 20, 5, 2, 2, 2, 2, 2, 2, 2, 5, 4, 28, 2, 2, 4, 2], [7, 8, 9, 10, 11, 12, 13, 17, 18, 20]),
+    SEAT: pack3([4, 4, 4, 4, 2, 2, 2, 5, 5, 5, 68, 6, 5, 2, 27, 2, 15, 15, 15, 15, 15], [4, 5, 6, 13, 15]),
+    TILE: pack3([28, 5, 2, 2, 5, 5, 6, 2, 2, 4, 4, 3, 3, 3, 2, 2], [2, 3, 7, 8, 14, 15]),
+    EVENT: pack3([8, 4, 28, 2, 2, 2, 4, 28, 4, 5, 68, 2], [3, 4, 5, 11]),
+    TRANSITION: pack3([12, 28, 6, 28, 2, 2, 8, 10, 8, 15, 28, 14, 4, 27, 14, 12, 13, 6], [4, 5]),
+  };
+  const V760 = { name: 'v760', schema: SCHEMA, seats: 4, tiles: 34, depth: 2, roles: 8, turnRoles: [3, 4, 6], typed: false, tileW: 18, exactW: 10, candidateCodes: 109 };
+  const PRISM_3P = { name: '3p-v413', schema: SCHEMA_3P, seats: 3, tiles: 27, depth: 3, roles: 9, turnRoles: [3, 4, 6, 7], typed: true, tileW: 16, exactW: 9, candidateCodes: 107,
+    physical: [0, ...Array.from({ length: 26 }, (_, i) => 8 + i)] };
+  for (const V of [V760, PRISM_3P]) { V.context = 1 + V.seats; V.fixed = V.context + V.tiles; }
 
   // ---- 重み ----
   // index: { 'block.name': [shape, offset] }、data: Float32Array
@@ -58,8 +73,8 @@
     return out;
   }
   // 分類の数字を埋め込み表で引いて、フラグ・スカラーとつなげる
-  function pack(cat, n, W, table, kind, scalars) {
-    const L = SCHEMA[kind], D = table.shape[1], t = table.a;
+  function pack(cat, n, W, table, kind, scalars, V) {
+    const L = V.schema[kind], D = table.shape[1], t = table.a;
     const width = L.embedded.length * D + L.flags.length + scalars.reduce((a, s) => a + s.w, 0);
     const out = new Float64Array(n * width);
     for (let r = 0; r < n; r++) {
@@ -73,7 +88,7 @@
 
   // ---- 自己注意 (関係の符号つき) ----
   // codes[N*N*2] (int16 の 2 語)、table[112,8]
-  function encoder(tok, N, mask, codes, p, Q) {
+  function encoder(tok, N, mask, codes, p, Q, typedContext) {
     const D = 256, H = 8, HD = 16;
     const nrm = norm(tok, N, D, p.attentionNorm);
     const qkv = p.qkv.a, qb = p.qkvBias.a;
@@ -107,14 +122,19 @@
     }
     const o = linear(att, Q, 128, p.output, p.outputBias), res = new Float64Array(Q * D);
     for (let i = 0; i < Q * D; i++) res[i] = tok[i] + o[i];
-    return ffn(res, Q, p, '');
+    if (!typedContext) return ffn(res, Q, p, '');
+    // 三人麻雀: 場と席のトークン (context) と牌のトークン (tile) で別の FFN
+    const C = typedContext, out = new Float64Array(Q * D);
+    out.set(ffn(res.subarray(0, C * D), C, p, 'context'), 0);
+    out.set(ffn(res.subarray(C * D), Q - C, p, 'tile'), C * D);
+    return out;
   }
 
   // ---- 候補 (打牌などの行動ごとの遷移) ----
   function candidate(states, B, p, T, V) {
     const D = 256, H = 8, HD = 16, F = V.fixed, TW = 18;
     const cat = B.TRANSITION_CATEGORY;
-    const pk = pack(cat, T, TW, p.table, 'TRANSITION', [{ a: B.TRANSITION_SCALAR, w: 6 }, { a: B.DISCARD_EXACT, w: 8 }]);
+    const pk = pack(cat, T, TW, p.table, 'TRANSITION', [{ a: B.TRANSITION_SCALAR, w: 6 }, { a: B.DISCARD_EXACT, w: 8 }], V);
     const tileStates = new Float64Array(T * D);
     for (let t = 0; t < T; t++) {
       const tile = cat[t * TW + 3] > 0 ? cat[t * TW + 3] : cat[t * TW + 1];
@@ -144,6 +164,55 @@
     return ffn(start, T, p, '');
   }
 
+  // 三人麻雀: 候補から、場の状態と 1 層目の出来事をもう一度読む (注意だけの層)
+  const TRELS = {};
+  function tileRelations(V) {
+    if (TRELS[V.name]) return TRELS[V.name];
+    const t = V.physical, R = [];
+    for (const q of t) R.push(t.map(k => {
+      const d = k - q;
+      return q === k ? 0 : (q < 27 && k < 27) ? (Math.floor(q / 9) === Math.floor(k / 9) ? (d < 0 ? d + 9 : d + 8) : (q % 9 === k % 9 ? 17 : 18)) :
+        (q < 27 || k < 27) ? 22 : (q < 31 && k < 31) ? 19 : (q >= 31 && k >= 31) ? 20 : 21;
+    }));
+    return (TRELS[V.name] = R);
+  }
+  function reread(start, states, events, B, p, T, NE, V) {
+    const D = 256, H = 8, HD = 16, F = V.fixed, K = F + NE;
+    const q = linear(norm(start, T, D, p.queryNorm), T, D, p.query, p.queryBias);
+    const keys = new Float64Array(K * D); keys.set(states, 0); keys.set(norm(events, NE, D, p.eventNorm), F * D);
+    const mem = linear(keys, K, D, p.keyValue, p.keyValueBias);
+    const cat = B.TRANSITION_CATEGORY, TW = 18, rel = tileRelations(V), RW = 8;
+    const ck = p.codeKey.a, cv = p.codeValue.a, rows = p.codeKey.shape[0]; // rows (=131) 番目は 0 の行
+    const evTile = j => B.RELATION[(F + j) * RW];
+    const att = new Float64Array(T * 128), lg = new Float64Array(K), code = new Int32Array(K);
+    for (let t = 0; t < T; t++) {
+      const disc = cat[t * TW + 3] > 0 ? cat[t * TW + 3] : cat[t * TW + 1];
+      for (let j = 0; j < F; j++) code[j] = B.TRANSITION_CODE[t * F + j];
+      for (let j = 0; j < NE; j++) {
+        if (!B.TOKEN_MASK[F + j]) { code[F + j] = rows; continue; }
+        const et = evTile(j);
+        code[F + j] = disc > 0 && et > 0 ? V.candidateCodes + 1 + rel[Math.max(disc - 1, 0)][Math.max(et - 1, 0)] : V.candidateCodes;
+      }
+      for (let h = 0; h < H; h++) {
+        let mx = -Infinity;
+        for (let j = 0; j < K; j++) {
+          if (!B.TOKEN_MASK[j]) { lg[j] = -Infinity; continue; }
+          const c = code[j]; let s = 0;
+          for (let d = 0; d < HD; d++) { const kk = mem[j * 256 + h * HD + d] + (c < rows ? ck[c * 128 + h * HD + d] : 0); s += q[t * 128 + h * HD + d] * kk; }
+          lg[j] = s * 0.25; if (lg[j] > mx) mx = lg[j];
+        }
+        let z = 0; for (let j = 0; j < K; j++) { lg[j] = B.TOKEN_MASK[j] ? Math.exp(lg[j] - mx) : 0; z += lg[j]; }
+        for (let j = 0; j < K; j++) {
+          if (!lg[j]) continue; const pj = lg[j] / z, c = code[j];
+          for (let d = 0; d < HD; d++) att[t * 128 + h * HD + d] += pj * (mem[j * 256 + 128 + h * HD + d] + (c < rows ? cv[c * 128 + h * HD + d] : 0));
+        }
+      }
+    }
+    const o = linear(att, T, 128, p.output, p.outputBias), out = new Float64Array(T * D);
+    for (let i = 0; i < out.length; i++) out[i] = start[i] + o[i];
+    return out;
+  }
+
   // 重み付き平均 (softmax(B/0.01))。対象がなければ 0
   function aggregate(z, values, mask, T, D) {
     const out = new Float64Array(D); let mx = -Infinity, any = false;
@@ -158,10 +227,10 @@
   function valueHead(P, B, z, states, T, V) {
     const D = 256, A = B.ACTION_MASK.length;
     const p = k => P['discardValue.' + k];
-    const u = linear(norm(z, T, D, p('norm')), T, D, p('hidden'), p('hiddenBias'));
+    const u = linear(norm(z, T, D, p('norm')), T, D, p('hidden'), p('hiddenBias')), DH = p('hidden').shape[0], EW = V.exactW;
     const outW = p('output').a, ex = p('exact').a, values = new Float64Array(T);
     for (let t = 0; t < T; t++) {
-      let s = 0; for (let d = 0; d < D; d++) s += silu(u[t * D + d]) * outW[d];
+      let s = 0; for (let d = 0; d < DH; d++) s += silu(u[t * DH + d]) * outW[d];
       for (let e = 0; e < 8; e++) s += B.DISCARD_EXACT[t * 8 + e] * ex[e];
       values[t] = s;
     }
@@ -187,16 +256,16 @@
       if (isTurn(role[a])) base = bar; else if (baseFirst[a] < T) base = z.slice(baseFirst[a] * D, baseFirst[a] * D + D);
       gin.set(norm(chosen, 1, D, gn), a * 768); gin.set(norm(base, 1, D, gn), a * 768 + D); gin.set(states0, a * 768 + 2 * D);
     }
-    const units = linear(gin, A, 768, g('hidden'), g('hiddenBias'));
+    const units = linear(gin, A, 768, g('hidden'), g('hiddenBias')), G = g('hidden').shape[0];
     for (let a = 0; a < A; a++) {
-      const kind = Math.min(Math.max(role[a] - 1, 0), V.roles - 3), exA = B.ACTION_EXACT.subarray(a * 10, a * 10 + 10);
+      const kind = Math.min(Math.max(role[a] - 1, 0), V.roles - 3), exA = B.ACTION_EXACT.subarray(a * EW, a * EW + EW);
       let s = 0;
-      for (let d = 0; d < D; d++) {
-        let v = units[a * D + d] + kindOff[kind * D + d];
-        for (let e = 0; e < 10; e++) v += exP[(kind * D + d) * 10 + e] * exA[e];
-        s += silu(v) * gOut[kind * D + d];
+      for (let d = 0; d < G; d++) {
+        let v = units[a * G + d] + kindOff[kind * G + d];
+        for (let e = 0; e < EW; e++) v += exP[(kind * G + d) * EW + e] * exA[e];
+        s += silu(v) * gOut[kind * G + d];
       }
-      s += gOutB[kind]; for (let e = 0; e < 10; e++) s += exA[e] * exOut[kind * 10 + e];
+      s += gOutB[kind]; for (let e = 0; e < EW; e++) s += exA[e] * exOut[kind * EW + e];
       delta[a] = s;
     }
     let peak = -1e30, anyPivot = false;
@@ -229,14 +298,14 @@
     const tok = new Float64Array(N * D);
     let row = 0;
     const emb = (kind, sfx, cat, n, W, scal) => {
-      const pk = pack(cat, n, W, P['stateEmbedding.table' + sfx], kind, scal);
+      const pk = pack(cat, n, W, P['stateEmbedding.table' + sfx], kind, scal, V);
       const e = linear(pk.x, n, pk.width, P['stateEmbedding.project' + sfx], P['stateEmbedding.project' + sfx + 'Bias']);
       if (kind === 'EVENT') for (let r = 0; r < n; r++) if (!B.TOKEN_MASK[F + r]) e.fill(0, r * D, r * D + D);
       tok.set(e, row * D); row += n;
     };
     emb('ROUND', 'G', B.ROUND_CATEGORY, 1, 21, [{ a: B.ROUND_SCALAR, w: 1 }]);
     emb('SEAT', 'P', B.SEAT_CATEGORY, V.seats, 21, [{ a: B.SEAT_SCALAR, w: 2 }]);
-    emb('TILE', 'T', B.TILE_CATEGORY, V.tiles, 18, []);
+    emb('TILE', 'T', B.TILE_CATEGORY, V.tiles, V.tileW, []);
     emb('EVENT', 'E', B.EVENT_CATEGORY, NE, 12, [{ a: B.EVENT_SCALAR, w: 1 }]);
     const blk = name => { const o = {}; const pre = name + '.'; for (const k in P) if (k.startsWith(pre)) o[k.slice(pre.length)] = P[k]; return o; };
     // 全トークンで 1 層目、2 層目は固定トークンだけを問い合わせる
@@ -244,16 +313,21 @@
     const events = t.slice(F * D);
     for (let layer = 1; layer < V.depth; layer++) {
       const cur = new Float64Array(N * D); cur.set(t.subarray(0, F * D)); cur.set(events, F * D);
-      t = encoder(cur, N, B.TOKEN_MASK, B.RELATION_CODES.subarray(0, F * N * 2), blk('encoder' + layer), F);
-      // (v760 は depth 2 なので、ここで終わり)
+      t = encoder(cur, N, B.TOKEN_MASK, B.RELATION_CODES.subarray(0, F * N * 2), blk('encoder' + layer), F, V.typed ? V.context : 0);
     }
-    const states = norm(t, F, D, P['finalNorm.gain']);
+    let states;
+    if (V.typed) {
+      states = new Float64Array(F * D);
+      states.set(norm(t.subarray(0, V.context * D), V.context, D, P['finalNorm.contextGain']), 0);
+      states.set(norm(t.subarray(V.context * D, F * D), V.tiles, D, P['finalNorm.tileGain']), V.context * D);
+    } else states = norm(t, F, D, P['finalNorm.gain']);
     const T = B.ROW_COLUMN[5];
-    const z = candidate(states, B, blk('candidate'), T, V);
+    let z = candidate(states, B, blk('candidate'), T, V);
+    if (V.typed) z = reread(z, states, events, B, blk('reread'), T, NE, V);
     const scores = valueHead(P, B, z, states, T, V);
     return { scores, chosen: greedy(scores, B.PRIOR, B.ACTION_MASK) };
   }
 
-  const api = { forward, params, V760, SCHEMA };
+  const api = { forward, params, V760, PRISM_3P, SCHEMA, SCHEMA_3P };
   if (typeof module !== 'undefined') module.exports = api; else root.EpsilonModel = api;
 })(typeof self !== 'undefined' ? self : this);
