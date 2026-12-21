@@ -138,7 +138,7 @@
   const advBar = (M, c) => M.diff ? Math.max(2, Math.round(100 * Math.exp(c.diff / 5))) : Math.max(2, Math.round(c.prob * 100));
 
   const S = {
-    G: null, me: 0, pending: null, reveal: false, hint: true, tilt: true, sfx: true,
+    G: null, me: 0, pending: null, reveal: false, hint: true, tilt: true, sfx: true, tap2: false, lift: null,
     // 雀魂風の切り替え: 理牌・鳴きなし・自動和了・自動ツモ切り・自動北抜き
     auto: { sort: true, nocall: false, win: false, tsumogiri: false, kita: false }, handOrder: null,
     freq: 'every', tier: 'quick', oppTier: 'quick',
@@ -149,8 +149,11 @@
   // 中身を差し替えるときは AI_CACHE の名前の数字を上げる (古いものは自動で消す)
   try { if (window.caches) caches.keys().then(ks => ks.filter(k => k.startsWith('mj-ai-') && k !== AI_CACHE).forEach(k => caches.delete(k))).catch(() => { }); } catch (e) { }
   let S_setup0 = null;
-  try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); S_setup0 = sv.setup || null; if (sv.reveal) S.reveal = true; Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint, speedLv: sv.speedLv || S.speedLv, tilt: sv.tilt !== false, sfx: sv.sound !== false, players: sv.players === 3 ? 3 : 4, auto: Object.assign({}, S.auto, sv.auto || {}, { tsumogiri: false }, sv.auto && sv.auto.nocall == null && sv.auto.call === false ? { nocall: true } : {}), rule: sv.rule === 'tenhou' ? 'tenhou' : 'majsoul' }); } catch (e) { }
-  const saveSettings = () => { try { localStorage.setItem('mj-settings', JSON.stringify({ freq: S.freq, tier: S.tier, hint: S.hint, speedLv: S.speedLv, tilt: S.tilt, sound: !!S.sfx, players: S.players, auto: S.auto, rule: S.rule, setup: S.setup || S_setup0, reveal: !!S.reveal })); } catch (e) { } };
+  try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); S_setup0 = sv.setup || null; if (sv.reveal) S.reveal = true; Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint, speedLv: sv.speedLv || S.speedLv, tilt: sv.tilt !== false, sfx: sv.sound !== false, tap2: !!sv.tap2, players: sv.players === 3 ? 3 : 4, auto: Object.assign({}, S.auto, sv.auto || {}, { tsumogiri: false }, sv.auto && sv.auto.nocall == null && sv.auto.call === false ? { nocall: true } : {}), rule: sv.rule === 'tenhou' ? 'tenhou' : 'majsoul' }); } catch (e) { }
+  // 2タップで打牌: 指で操作する端末 (スマホ・タブレット) だけで選べる。PC はマウスを乗せると牌が上がり、1クリックで切る (雀魂の PC 版と同じ)
+  const TOUCH = (() => { try { return matchMedia('(hover: none)').matches; } catch (e) { return false; } })();
+  const tap2On = () => TOUCH && !!S.tap2;
+  const saveSettings = () => { try { localStorage.setItem('mj-settings', JSON.stringify({ freq: S.freq, tier: S.tier, hint: S.hint, speedLv: S.speedLv, tilt: S.tilt, sound: !!S.sfx, tap2: !!S.tap2, players: S.players, auto: S.auto, rule: S.rule, setup: S.setup || S_setup0, reveal: !!S.reveal })); } catch (e) { } };
 
   // ---------- 牌 ----------
   // 筒子・索子は SVG で絵柄を描く (viewBox 30x40)
@@ -457,6 +460,9 @@
     }
     // 予約中: 予約した牌をもう一度押すと取り消し
     if (!pd && S.reserve != null && P.hand.includes(S.reserve)) allowed.add(S.reserve);
+    // 2タップ: 自分の番以外 (相手の番・鳴きの確認中) でも、次に切る牌を選んで上げておける
+    const pre = tap2On() && !turnReq;
+    if (S.lift != null && !P.hand.includes(S.lift)) S.lift = null;
     const hintK = S.hint && S.analysis && S.analysis.type === 'turn' ? S.analysis.bestK : -1;
     // 印を付ける 1 枚 (赤・ツモ切りまで決まっていればその牌、決まっていなければ種類で選ぶ)
     const hintId = hintK >= 0 && S.analysis.bestId != null && allowed.has(S.analysis.bestId) ? S.analysis.bestId : null;
@@ -465,15 +471,16 @@
     const body = handOrder(P).filter(id => id !== drawn);
     const mk = id => {
       const can = allowed.has(id);
-      let cls = can ? 'can' : (turnReq ? 'no' : '');
+      let cls = can ? 'can' : (turnReq ? 'no' : pre ? 'pre' : '');
       if (id === S.reserve) cls += ' resv';
+      if (id === S.lift && (can || pre) && !S.riichiMode) cls += ' up';
       if (!hintUsed && (hintId != null ? id === hintId : (id >> 2) === hintK) && can) { cls += ' hint'; hintUsed = true; }
-      return tileHTML(id, 'big ' + cls, `data-id="${id}" ${can ? 'role="button" tabindex="0"' : ''}`);
+      return tileHTML(id, 'big ' + cls, `data-id="${id}" ${can || pre ? 'role="button" tabindex="0"' : ''}`);
     };
     // ヒントはツモ牌優先で付ける
     let drawnHTML = '';
     if (drawn != null && P.hand.includes(drawn)) {
-      if (!hintUsed && (hintId != null ? drawn === hintId : (drawn >> 2) === hintK) && allowed.has(drawn)) { hintUsed = true; drawnHTML = tileHTML(drawn, 'big can hint', `data-id="${drawn}" role="button" tabindex="0"`); }
+      if (!hintUsed && (hintId != null ? drawn === hintId : (drawn >> 2) === hintK) && allowed.has(drawn)) { hintUsed = true; drawnHTML = tileHTML(drawn, 'big can hint' + (drawn === S.lift && !S.riichiMode ? ' up' : ''), `data-id="${drawn}" role="button" tabindex="0"`); }
     }
     const bodyHTML = body.map(mk).join('');
     if (drawn != null && P.hand.includes(drawn) && !drawnHTML) drawnHTML = mk(drawn);
@@ -542,7 +549,7 @@
   function bindTable() {
     const tbl = $('#table');
     tbl.addEventListener('click', e => {
-      const t = e.target.closest('.hand .t.can');
+      const t = e.target.closest('.hand .t.can, .hand .t.pre');
       if (t) return onTile(+t.dataset.id);
       const b = e.target.closest('#actions [data-act]');
       if (b) return onAct(b.dataset.act, b.dataset);
@@ -551,7 +558,7 @@
     });
     tbl.addEventListener('keydown', e => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
-      const t = e.target.closest('.hand .t.can');
+      const t = e.target.closest('.hand .t.can, .hand .t.pre');
       if (t) { e.preventDefault(); onTile(+t.dataset.id); }
     });
   }
@@ -559,6 +566,7 @@
     const pd = S.pending; if (!pd) return;
     S.pending = null; S.riichiMode = false; S.chiPick = false; S.kanPick = false;
     if (r.type !== 'pass') S.reserve = null;
+    if (r.type === 'discard') S.lift = null;
     if (coachKind === 'advice') stopCoach('(打牌したので中断)');
     const act = r.type === 'discard' ? `打${MJ.tileName(r.tile)}${r.riichi ? 'で立直' : ''}` : ({ tsumo: 'ツモ和了', ron: 'ロン', pon: 'ポン', chi: 'チー', kan: 'カン', ankan: '暗槓', kakan: '加槓', pass: 'スルー', kyuushu: '九種九牌で流局' })[r.type];
     if (act && S.convo) S.convo.push({ role: 'user', content: `[あなたの選択] ${act}${S.analysis && S.analysis.type === 'turn' && r.type === 'discard' ? ` (エンジン推奨は打${MJ.NAMES[S.analysis.engK]})` : ''}` });
@@ -567,6 +575,11 @@
   }
   function onTile(id) {
     const pd = S.pending;
+    // 2タップ: 1回目で牌を上げ、上がっている牌をもう一度押すと切る。自分の番以外は上げるだけ (自動では切らない)
+    if (tap2On() && !S.riichiMode && (!pd || pd.req.type !== 'turn' || S.lift !== id)) {
+      if (!pd || pd.req.type === 'call' || pd.req.type === 'turn') { S.lift = S.lift === id && (!pd || pd.req.type !== 'turn') ? null : id; render(); }
+      return;
+    }
     if (!pd) { if (S.reserve === id) { S.reserve = null; render(); } return; }
     if (pd.req.type === 'call') return; // 鳴くかどうかはボタンで決める
     if (pd.req.type !== 'turn') return;
@@ -1334,7 +1347,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     if (S.eps) await S.eps.onEvent(G, type, d);
     Stats.onEvent(G, type, d);
     if (type === 'handStart') {
-      S.reserve = null; S.handOrder = null;
+      S.reserve = null; S.lift = null; S.handOrder = null;
       if (S.handsSeen++) $('#chat-log').innerHTML = ''; // 1局ごとにアドバイス欄をクリーンアップ(初回は開始メモを残す)
       S.log = []; addLog(`${G.roundName()} ${G.honba}本場 開始 ・ 親: ${G.players[G.dealer].name}`, 'head');
       if (S.aiFrom) { addLog('AI データの読み込み元: ' + S.aiFrom); S.aiFrom = null; }
@@ -1731,6 +1744,12 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     $('#start').onclick = start;
     $('#ask').onclick = () => coach('advice');
     $('#reveal').onchange = e => { S.reveal = e.target.checked; saveSettings(); render(); };
+    $('#tap2-row').hidden = !TOUCH; document.body.classList.toggle('tap2', tap2On());
+    // 2タップの切り替えは、上の欄 (対局中) と対局設定の両方に置く。スマホでは対局設定を開いている間は上の欄を押せないため
+    $('#tap2srow').hidden = !TOUCH;
+    const setTap2 = v => { S.tap2 = !!v; if (!S.tap2) S.lift = null; $('#tap2').checked = S.tap2; $('#tap2s').value = S.tap2 ? '1' : '0'; document.body.classList.toggle('tap2', tap2On()); saveSettings(); if (S.G) render(); };
+    $('#tap2').checked = !!S.tap2; $('#tap2s').value = S.tap2 ? '1' : '0';
+    $('#tap2').onchange = e => setTap2(e.target.checked); $('#tap2s').onchange = e => setTap2(e.target.value === '1');
     $('#sfx').checked = !!S.sfx; $('#sfx').onchange = e => { S.sfx = e.target.checked; saveSettings(); if (S.sfx) { Sfx.wake(true); setTimeout(() => Sfx.play(), 300); } };
     $('#tilt').checked = !!S.tilt; document.body.classList.toggle('tilt', !!S.tilt); if (S.tilt) load3d();
     $('#tilt').onchange = e => { S.tilt = e.target.checked; document.body.classList.toggle('tilt', S.tilt); if (S.tilt) load3d(); saveSettings(); fitTable(); S.boardInner = null; render(); };
