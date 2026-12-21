@@ -1452,7 +1452,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     $('#subline').innerHTML = `<span>${NPL === 3 ? '三人' : '四人'}${$('#length').value === '2' ? '東南戦' : '東風戦'}</span><span>${S.rule === 'tenhou' ? '天鳳ルール準拠' : '雀魂ルール準拠'}</span><span>持ち時間なし</span>`;
     fitTable();
     // 小さいスマホでは、対局が始まったら卓の上端まで自動でスクロールする (卓と手牌を1画面に)
-    if (matchMedia('(max-width:385px),(max-width:980px) and (max-height:600px)').matches) setTimeout(() => $('#table').scrollIntoView({ block: 'start', behavior: 'smooth' }), 300);
+    if (matchMedia('(max-width:385px),(max-width:980px) and (max-height:600px)').matches && !matchMedia('(orientation:landscape) and (max-height:500px) and (pointer:coarse)').matches) setTimeout(() => $('#table').scrollIntoView({ block: 'start', behavior: 'smooth' }), 300);
     S.log = []; S.convo = []; S.handsSeen = 0; $('#chat-log').innerHTML = '';
     if (S.startNote) { const n = document.createElement('div'); n.className = 'msg sys'; n.textContent = S.startNote; $('#chat-log').appendChild(n); S.startNote = ''; }
     $('#quit-btn').hidden = false;
@@ -1496,6 +1496,14 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
   // PCでは卓と手牌がちょうど画面の高さに収まる大きさにする(電脳麻将のように)
   function fitTable() {
     const root = document.documentElement, table = $('#table');
+    // スマホの横画面: 画面の高さに卓と手牌が収まるように、卓の大きさと手牌1枚の幅を決める
+    if (matchMedia('(orientation:landscape) and (max-height:500px) and (pointer:coarse)').matches) {
+      const H = innerHeight, W = document.documentElement.clientWidth;
+      const bs = Math.floor(Math.max(220, Math.min(H - 8, W * 0.5)));
+      const hw = Math.max(16, Math.min((W - bs - 8 - 16 - 24) / 16.2, 34));
+      root.style.setProperty('--bs', bs + 'px'); root.style.setProperty('--hw', hw.toFixed(1) + 'px');
+      $('.coach').style.maxHeight = ''; return;
+    }
     if (innerWidth <= 980) { root.style.removeProperty('--bs'); root.style.removeProperty('--hw'); $('.coach').style.maxHeight = ''; return; }
     const top = table.getBoundingClientRect().top + scrollY;
     const actions = 48, gaps = 10 + 8, pad = 24, bottom = 8, lift = 10;
