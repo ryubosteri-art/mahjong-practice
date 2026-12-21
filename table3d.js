@@ -111,11 +111,17 @@ function tile(id, opt = {}) {
   return g;
 }
 // 立てた牌 (相手の手牌)。表は持ち主 (+z) 側を向く
+// 公開するとき (他家の手牌を公開) は、表を卓の中央 (こちら) 側に向けて、文字が上下逆さにならないように立てる
 function standing(id, show) {
   const t = tile(show ? id : -1);
-  if (show) { t.rotation.x = -Math.PI / 2 + 0.25; t.position.y = L / 2 + 0.02; t.position.z = -T / 2; }
-  else { t.rotation.x = -Math.PI / 2; t.position.y = L / 2; t.position.z = T / 2; }
-  const o = new THREE.Group(); o.add(t); return o;
+  const o = new THREE.Group();
+  if (show) {
+    t.rotation.y = Math.PI; // 先に 180° 回して、起こしたときに牌の上辺が上に来るように
+    const up = new THREE.Group(); up.add(t);
+    up.rotation.x = -Math.PI / 2 + 0.25; up.position.y = L / 2 + 0.02; up.position.z = -T / 2;
+    o.add(up);
+  } else { t.rotation.x = -Math.PI / 2; t.position.y = L / 2; t.position.z = T / 2; o.add(t); }
+  return o;
 }
 
 function centerPanel() {
@@ -255,7 +261,7 @@ function nameTags(groups) {
     const half = g.userData.half + 0.4;
     let p;
     if (s.r === 2) p = at(0, 10.1 + 1.6); // 対面: 手牌の奥
-    else { const a = at(-half, 10.1), b = at(half, 10.1); p = a.y < b.y ? a : b; p.y -= 14; } // 上家・下家: 手牌の列の奥の端
+    else { const a = at(-half, 10.1), b = at(half, 10.1); p = a.y > b.y ? a : b; p.y += 26; } // 上家・下家: 手牌の列の手前の端 (奥だと対面の手牌に重なるため)
     html.push(`<div class="ntag r${s.r} t-${s.type || ''}${s.turn ? ' turn' : ''}" style="left:${p.x.toFixed(0)}px;top:${p.y.toFixed(0)}px"><span class="ni">${s.icon || ''}</span>${esc3(s.name)}</div>`);
   });
   box.innerHTML = html.join('');
