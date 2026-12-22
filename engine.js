@@ -61,6 +61,9 @@ const MJ = (function () {
     return w;
   }
 
+  // 聴牌か。手の内で 4 枚使っている牌 (5 枚目) だけを待つ形は、聴牌と認めない
+  function isTenpai(hand, f) { return shanten(counts(hand), f) === 0 && waitsOf(hand, f).length > 0; }
+
   // ---------- 和了形分解と点数 ----------
   function decompose(c) {
     const res = [];
@@ -231,6 +234,11 @@ const MJ = (function () {
     for (const ind of o.doraInd || []) dora += tc[nd(ind)];
     if (o.riichi) for (const ind of o.uraInd || []) ura += tc[nd(ind)];
     const kita = o.kita || 0; // 抜きドラ (三麻の北)
+    // 表示牌が西 (= 北がドラ) のときは、抜いた北もドラに数える (抜きドラと合わせて 1 枚 2 翻)
+    if (kita) {
+      for (const ind of o.doraInd || []) if (nd(ind) === 30) dora += kita;
+      if (o.riichi) for (const ind of o.uraInd || []) if (nd(ind) === 30) ura += kita;
+    }
     const aka = allIds.filter(isRed).length;
     const ctx = Object.assign({}, o, { c, menzen, melds, allK, winK: o.winTile >> 2 });
     const cands = [];
@@ -358,10 +366,13 @@ const MJ = (function () {
           // 北抜き: 北を横に置いて抜きドラにし、嶺上牌を引く。鳴きと同じく一発・ダブル立直・地和・九種九牌は消える
           const id = P.hand.find(x => (x >> 2) === 30);
           P.hand = sortIds(P.hand.filter(x => x !== id)); P.kita.push(id); P.drawn = null;
-          h.calls = true; h.P.forEach(q => q.ippatsu = false);
+          h.calls = true;
+          if (this.rule === 'majsoul') this.flipKanDora();
           await this.emit('kita', { seat: cur, tile: id });
           const res = await this.askCalls(cur, id, { kita: true, houtei: false });
           if (res.rons.length) return await this.win(res.rons, false, cur);
+          h.P.forEach(q => q.ippatsu = false); // 一発が消えるのは、抜いた北へのロンがなかったあと
+          this.flipKanDora();
           needDraw = true; rinshanNext = true;
           continue;
         }
@@ -380,7 +391,7 @@ const MJ = (function () {
           }
           P.hand = sortIds(P.hand); P.drawn = null;
           h.kanCount++; h.kanSeats.push(cur); h.calls = true;
-          h.P.forEach(q => q.ippatsu = false);
+          if (this.rule === 'majsoul' || resp.type === 'ankan') this.flipKanDora();
           await this.emit('kan', { seat: cur, type: resp.type, kind: k });
           if (addId != null) {
             const res = await this.askCalls(cur, addId, { chankan: true, houtei: false });
@@ -390,6 +401,8 @@ const MJ = (function () {
             const res = await this.askCalls(cur, P.melds[P.melds.length - 1].tiles[0], { chankan: true, ankan: true, houtei: false });
             if (res.rons.length) return await this.win(res.rons, false, cur);
           }
+          h.P.forEach(q => q.ippatsu = false); // 一発が消えるのはカンが成立したあと (槍槓と一発は複合する)
+          this.flipKanDora();
           if (resp.type === 'ankan') h.doraCount++; else h.pendingDora++;
           needDraw = true; rinshanNext = true;
           continue;
@@ -402,7 +415,7 @@ const MJ = (function () {
         P.river.push({ id: tile, tsumogiri: tile === drawn, riichi: declaring, called: false });
         P.discKinds.add(k); P.kuikae = []; P.drawn = null;
         for (let t = 0; t < this.n; t++) if (t !== cur && h.P[t].riichi) h.safeAfter[t].add(k);
-        if (h.pendingDora) { h.doraCount += h.pendingDora; h.pendingDora = 0; }
+        this.flipKanDora();
         h.last = { seat: cur, id: tile };
         await this.emit('discard', { seat: cur, tile, riichi: declaring, drawn });
         const res = await this.askCalls(cur, tile, { houtei: h.wall.length === 0 });
@@ -449,6 +462,9 @@ const MJ = (function () {
         cur = (cur + 1) % this.n; needDraw = true; rinshanNext = false;
       }
     }
+    // 明槓・加槓の新ドラは後めくり: 次の打牌か、続けてカン (北抜き) したときにめくる。
+    // 続く加槓・北抜きへのロンとの順番は、天鳳はロンの確認が先、雀魂はめくるのが先
+    flipKanDora() { const h = this.h; h.doraCount += h.pendingDora; h.pendingDora = 0; }
     kuikaeOf(type, k, used) {
       const f = [k];
       if (type === 'chi') {
@@ -476,7 +492,7 @@ const MJ = (function () {
       }
       const menzen = P.melds.every(m => m.type === 'ankan');
       if (!P.riichi && menzen && drawn != null && this.players[cur].score >= 1000 && h.wall.length >= this.n) {
-        for (const id of P.hand) { c[id >> 2]--; if (shanten(c, f) === 0) o.riichi.push(id); c[id >> 2]++; }
+        for (const id of P.hand) if (isTenpai(P.hand.filter(x => x !== id), f)) o.riichi.push(id);
       }
       if (h.kanCount < 4 && h.wall.length > 0 && drawn != null) {
         for (let k = 0; k < 34; k++) if (c[k] === 4) {
@@ -614,7 +630,7 @@ const MJ = (function () {
       return { type: 'win', dealerWon: list.some(w => w.seat === d) };
     }
     async exhaustive() {
-      const h = this.h, N = this.n, ten = this.seats().filter(s => shanten(counts(h.P[s].hand), h.P[s].melds.length) === 0);
+      const h = this.h, N = this.n, ten = this.seats().filter(s => isTenpai(h.P[s].hand, h.P[s].melds.length));
       const deltas = this.seats().map(() => 0), pool = N === 3 ? 2000 : 3000; // ノーテン罰符の合計
       // 流し満貫: 河が全部么九牌で、1枚も鳴かれていない (自分が鳴いていてもよい)。聴牌料の代わりに満貫ツモ分を受け取る
       const nagashi = this.seats().filter(s => h.P[s].river.length && h.P[s].river.every(r => isYao(r.id >> 2) && !r.called));
@@ -690,6 +706,7 @@ const MJ = (function () {
       if (rem === 1) return '残り1枚。単騎待ちでしか当たらない';
       return `まだ${rem}枚見えていない${yh ? '役牌' : '字牌'}。単騎・シャンポン待ちに当たる`;
     }
+    if (G.n === 3 && k < 9) return '三麻の萬子は順子にならない。単騎・シャンポン待ちにだけ当たる';
     const sd = sidesOf(G, viewer, k, target), n = k % 9;
     const NM = { suji: 'スジ', nc: 'ノーチャンス', oc: 'ワンチャンス', open: '無スジ' };
     const why = d => d.st === 'suji' ? `${N(d.suji)}が切られている` : d.st === 'nc' ? `${N(d.wall)}が4枚見えていて壁になっている` : d.st === 'oc' ? `${N(d.wall)}が3枚見えている` : `${N(d.suji)}が切られていない`;

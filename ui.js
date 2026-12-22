@@ -19,7 +19,8 @@
       return Math.max(1, Math.min(4, hc, mem <= 4 ? 2 : 4));
     },
     call(w, msg) {
-      return new Promise((res, rej) => { const id = ++this.n; this.wait[id] = { res, rej }; w.postMessage(Object.assign({ id }, msg)); });
+      if (w.dead) return Promise.reject(new Error('Miai worker error'));
+      return new Promise((res, rej) => { const id = ++this.n; this.wait[id] = { res, rej, w }; w.postMessage(Object.assign({ id }, msg)); });
     },
     async fetchBytes(url, onProgress) {
       if (window.AIData) return AIData.bytes(url, onProgress);
@@ -39,7 +40,9 @@
       while (this.ws.length < n) {
         const w = new Worker('miai-worker.js' + (window.APP_VER ? '?v=' + window.APP_VER : ''));
         w.onmessage = ({ data }) => { const p = this.wait[data.id]; if (!p) return; delete this.wait[data.id]; data.ok ? p.res(data) : p.rej(new Error(data.error)); };
-        await this.call(w, { op: 'load', wasm: this.bytes.wasm, model: this.bytes.model });
+        // 部品 (miai-worker.js・miai.js) を読み込めないときや、途中で止まったときは、待ち続けずに失敗にする
+        w.onerror = e => { w.dead = true; for (const id in this.wait) if (this.wait[id].w === w) { this.wait[id].rej(new Error(e.message || 'Miai worker error')); delete this.wait[id]; } };
+        try { await this.call(w, { op: 'load', wasm: this.bytes.wasm, model: this.bytes.model }); } catch (e) { w.terminate(); throw e; }
         this.ws.push(w);
       }
     },
@@ -644,7 +647,9 @@
       const h13 = P.hand.filter(x => x !== id);
       const canR = o.riichi.includes(id);
       const wv = MJ.waitValues(G, seat, h13, false), wr = canR ? MJ.waitValues(G, seat, h13, true) : null;
-      tenpai.push({ k: a.k, canR, waits: wv, waitsR: wr });
+      // フリテン: 待ちのどれか 1 つでも自分の河にある (この打牌で切る牌も含む)
+      const fu = P.riichiFuriten || wv.some(w => w.k === a.k || P.discKinds.has(w.k));
+      tenpai.push({ k: a.k, canR, waits: wv, waitsR: wr, fu, menzen: P.melds.every(m => m.type === 'ankan') });
     }
     const engId = cpu.type === 'discard' ? cpu.tile : null;
     return { type: 'turn', an, threats, bestK, engK: bestK, bestId: engId, engId, cpu, sh: an[0].sh, tenpai, tsumo: o.tsumo };
@@ -666,9 +671,12 @@
     const w = ws.find(x => x.rem > 0 && x.ronInfo) || ws.find(x => x.ronInfo);
     return w ? yakuStr(w.ronInfo) : '役なし';
   }
-  function wyHTML(ws) {
+  function wyHTML(ws, t) {
+    if (!ws.length) return '<span class="muted">待ちがすべて自分の手の中にあるので、聴牌になりません</span>';
     const y = waitYaku(ws);
-    return y === '役なし' ? '役なし <span class="muted">(ロンできない・ツモなら門前清自摸和)</span>' : `${y} <b>${rangeTxt(ws, 'ron')}</b>`;
+    if (y === '役なし') return `役なし <span class="muted">${t.menzen ? '(ロンできない・ツモなら門前清自摸和)' : '(このままでは和了れない)'}</span>`;
+    if (t.fu) return `${y} <span class="muted">(ロンできない・ツモなら和了)</span>`;
+    return `${y} <b>${rangeTxt(ws, 'ron')}</b>`;
   }
   const shTxt = s => s < 0 ? '和了' : s === 0 ? '聴牌' : s + '向聴';
   const yakuTxt = y => ({ yakuhai: '役牌', 'yakuhai-pair': '役牌対子あり', tanyao: 'タンヤオ', honitsu: '混一色' }[y] || '役なし');
@@ -692,7 +700,7 @@
       const rows = A.an.slice(0, 6).map(a => `<tr class="${a.k === A.engK ? 'best' : ''}"><td>${kindHTML(a.k, 'sm')}</td><td>${shTxt(a.sh)}</td><td class="num">${a.uk}枚</td><td class="uk">${a.ukKinds.slice(0, 8).map(k => MJ.NAMES[k]).join(' ')}${a.ukKinds.length > 8 ? ' …' : ''}</td>${A.threats.length ? `<td><span class="dg d${a.d === 0 ? 0 : a.d <= 2 ? 1 : a.d <= 4 ? 2 : a.d <= 7 ? 3 : 4}">${MJ.dangerLabel(a.d)}</span></td>` : ''}</tr>`).join('');
       let ten = '';
       if (A.tenpai.length) {
-        ten = '<div class="tenpai">' + A.tenpai.slice(0, 3).map(t => `<div>打${MJ.NAMES[t.k]} → 待ち ${t.waits.map(w => `${MJ.NAMES[w.k]}(${w.rem})`).join(' ')}<div class="wy"><span class="lbl">ダマ</span> ${wyHTML(t.waits)}</div>${t.canR ? `<div class="wy"><span class="lbl r">立直</span> ${wyHTML(t.waitsR)} <span class="muted">(裏なし)</span></div>` : ''}</div>`).join('') + '</div>';
+        ten = '<div class="tenpai">' + A.tenpai.slice(0, 3).map(t => `<div>打${MJ.NAMES[t.k]} → 待ち ${t.waits.map(w => `${MJ.NAMES[w.k]}(${w.rem})`).join(' ')}${t.fu ? ' <span class="chip rch">フリテン</span>' : ''}<div class="wy"><span class="lbl">ダマ</span> ${wyHTML(t.waits, t)}</div>${t.canR ? `<div class="wy"><span class="lbl r">立直</span> ${wyHTML(t.waitsR, t)} <span class="muted">(裏なし)</span></div>` : ''}</div>`).join('') + '</div>';
       }
       return `<div class="eng-sum"><b>${shTxt(A.sh)}</b>${A.threats.length ? `<span class="chip rch">立直者: ${A.threats.map(s => RELNAME[rel(s)]).join('・')}</span>` : ''}${A.tsumo ? '<span class="chip win">ツモ和了可能</span>' : ''}</div>${A.tsumo ? `<div class="wy">ツモ: ${yakuStr(A.tsumo)} <b>${ptsStr(A.tsumo)}</b></div>` : ''}
       <table class="eng"><thead><tr><th>打牌</th><th>向聴</th><th>受入</th><th>有効牌</th>${A.threats.length ? '<th>安全度</th>' : ''}</tr></thead><tbody>${rows}</tbody></table>${A.threats.length ? dangerWhy(A) : ''}${ten}`;
@@ -774,6 +782,7 @@
     return out.length ? '・狙い(推測): ' + out.join(' ／ ') : '';
   }
 
+  const furitenNote = (A, k) => A.tenpai.some(t => t.k === k && t.fu) ? '\n・フリテンになるので、ロンはできない（ツモだけ）' : '';
   function localComment(A) {
     if (A.miai) {
       const M = A.miai, b = M.best;
@@ -781,6 +790,7 @@
       if (A.type === 'turn' && b.d) {
         const a = A.an.find(a => a.k === b.d.kind);
         if (a) s += `\n・${shTxt(a.sh)}、受入れ ${a.uk}枚${A.threats.length ? `、立直者に対して${MJ.dangerLabel(a.d)}` : ''}`;
+        s += furitenNote(A, b.d.kind);
         const why = intentNote(A, b.d.kind); if (why) s += '\n' + why;
       }
       if (M.list[1]) s += `\n・次点: ${M.list[1].label} ${advNum(M, M.list[1], 1)}`;
@@ -792,6 +802,7 @@
       const t = A.tenpai.find(t => t.k === b.k);
       const redTxt = A.engId != null && (A.engId >> 2) === b.k && MJ.isRed(A.engId) ? '赤' : '';
       let s = `おすすめ: 打${redTxt}${MJ.NAMES[b.k]}${t && t.canR ? 'で立直' : ''}\n・${shTxt(b.sh)}、受入れ ${b.uk}枚`;
+      s += furitenNote(A, b.k);
       if (A.threats.length) s += `\n・立直者あり。打${MJ.NAMES[b.k]}は${MJ.dangerLabel(b.d)}`;
       const why = intentNote(A, b.k); if (why) s += '\n' + why;
       return s;
@@ -1045,7 +1056,7 @@
   // ---------- 成績 (このブラウザの中だけに保存) ----------
   const Stats = {
     KEY: 'mj-stats-v1', cur: null, hand: null,
-    load() { try { const d = JSON.parse(localStorage.getItem(this.KEY) || 'null'); return d && Array.isArray(d.games) ? d : { games: [] }; } catch (e) { return { games: [] }; } },
+    load() { try { const d = JSON.parse(localStorage.getItem(this.KEY) || 'null'); if (!d || !Array.isArray(d.games)) return { games: [] }; d.games = d.games.filter(g => g && typeof g.id === 'number' && Array.isArray(g.opp)); return d; } catch (e) { return { games: [] }; } },
     save(d) { try { localStorage.setItem(this.KEY, JSON.stringify(d)); } catch (e) { } },
     put() {
       if (!this.cur) return;
@@ -1055,7 +1066,8 @@
       this.save(d);
     },
     // 2026-12-22 より前の三麻は、ツモの打点を 3 人払いで数えていた。牌譜が残っている対局だけ、牌譜から数え直す
-    fixOldSanma() {
+    fixOldSanma() { try { this.fixOldSanma0(); } catch (e) { console.warn(e); } },
+    fixOldSanma0() {
       const d = this.load(), pf = new Map(PaifuStore.load().map(x => [x.id, x])); let changed = false;
       for (const g of d.games) {
         if (g.n !== 3 || g.tsumoFix || !g.tsumo) continue;
@@ -1120,7 +1132,7 @@
   // ---------- 牌譜の保存・書き出し ----------
   const PaifuStore = {
     KEY: 'mj-paifu-v1', MAX: 30,
-    load() { try { return JSON.parse(localStorage.getItem(this.KEY) || '[]'); } catch (e) { return []; } },
+    load() { try { const l = JSON.parse(localStorage.getItem(this.KEY) || '[]'); return Array.isArray(l) ? l.filter(x => x && x.json) : []; } catch (e) { return []; } },
     save(list) {
       // 容量がいっぱいなら古いものから消して入れ直す
       for (;;) { try { localStorage.setItem(this.KEY, JSON.stringify(list)); return true; } catch (e) { if (list.length <= 1) return false; list = list.slice(1); } }
@@ -1178,6 +1190,27 @@
     const data = { app: 'mahjong-practice', kind: 'backup', v: 1, at: new Date().toISOString(), stats: Stats.load(), paifu: PaifuStore.load() };
     download(`麻雀練習卓_成績_${ymd(Date.now())}.json`, JSON.stringify(data));
   }
+  // 読み込んだファイルの中身は信用しない: 決まった項目だけを、決まった型で写し取る (使えない記録は null)
+  const okNum = x => typeof x === 'number' && isFinite(x);
+  function cleanHead(g) {
+    if (!g || !okNum(g.id) || !Array.isArray(g.opp)) return null;
+    const n = g.n === 3 ? 3 : 4, t = new Date(typeof g.at === 'string' ? g.at : g.id);
+    return { id: g.id, at: (isNaN(t) ? new Date(0) : t).toISOString(), rule: g.rule === 'tenhou' ? 'tenhou' : 'majsoul', length: g.length === 2 ? 2 : 1, n,
+      opp: g.opp.filter(x => typeof x === 'string' && Object.prototype.hasOwnProperty.call(OPP_NAME, x)).slice(0, 3), done: g.done === true && [1, 2, 3, 4].includes(g.rank) && g.rank <= n, rank: [1, 2, 3, 4].includes(g.rank) && g.rank <= n ? g.rank : null };
+  }
+  function cleanGame(g) {
+    const o = cleanHead(g); if (!o) return null;
+    for (const k of ['hands', 'win', 'tsumo', 'winPts', 'dealin', 'dealinPts', 'riichi', 'furo', 'draw', 'drawTen']) o[k] = okNum(g[k]) && g[k] >= 0 ? g[k] : 0;
+    o.score = okNum(g.score) ? g.score : null;
+    if (g.tsumoFix === 1) o.tsumoFix = 1;
+    return o;
+  }
+  function cleanPaifu(x) {
+    const o = cleanHead(x), j = x && x.json;
+    if (!o || !j || !Array.isArray(j.name) || !j.name.every(s => typeof s === 'string') || !Array.isArray(j.log) || !j.log.every(Array.isArray)) return null;
+    if (![0, 1, 2, 3].includes(x.me) || x.me >= o.n) return null;
+    return Object.assign(o, { me: x.me, json: j });
+  }
   function importBackup(file, done) {
     const fr = new FileReader();
     fr.onload = () => {
@@ -1185,12 +1218,12 @@
       try { d = JSON.parse(fr.result); } catch (e) { return done('ファイルを読めませんでした（JSON ではありません）。'); }
       if (!d || d.app !== 'mahjong-practice' || !d.stats || !Array.isArray(d.stats.games)) return done('麻雀練習卓の成績ファイルではないようです。');
       const cur = Stats.load(), have = new Set(cur.games.map(g => g.id));
-      const add = d.stats.games.filter(g => g && typeof g.id === 'number' && !have.has(g.id));
+      const games = d.stats.games.map(cleanGame).filter(Boolean), add = games.filter(g => !have.has(g.id) && have.add(g.id));
       cur.games = cur.games.concat(add).sort((a, b) => a.id - b.id); Stats.save(cur);
       let pf = 0;
-      if (Array.isArray(d.paifu)) { const l = PaifuStore.load(), ids = new Set(l.map(x => x.id)); for (const x of d.paifu) if (x && x.json && !ids.has(x.id)) { l.push(x); pf++; } l.sort((a, b) => a.id - b.id); PaifuStore.save(l.slice(-PaifuStore.MAX)); }
+      if (Array.isArray(d.paifu)) { const l = PaifuStore.load(), ids = new Set(l.map(x => x.id)); for (const x of d.paifu.map(cleanPaifu)) if (x && !ids.has(x.id)) { ids.add(x.id); l.push(x); pf++; } l.sort((a, b) => a.id - b.id); PaifuStore.save(l.slice(-PaifuStore.MAX)); }
       Stats.fixOldSanma();
-      const dup = d.stats.games.length - add.length;
+      const dup = games.length - add.length;
       done(add.length ? `${add.length}対局ぶんの成績を読み込みました${dup ? `（すでにあった${dup}対局は飛ばしました）` : ''}。${pf ? `牌譜も${pf}件読み込みました。` : ''}` : `新しい成績はありませんでした（このファイルの${dup}対局は、もう読み込まれています）。${pf ? `牌譜は${pf}件読み込みました。` : ''}`);
     };
     fr.onerror = () => done('ファイルを読めませんでした。');
@@ -1423,6 +1456,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
         await sleep(1000);
         await callout(d.kind === 'draw' ? (d.nagashi && d.nagashi.length ? '流し満貫' : '流局') : d.reason, 'draw', d.kind === 'abort' ? [] : (d.nagashi || []));
       }
+      if (G.quit) throw QUIT; // 演出中に「対局設定に戻る」を押したら、結果の画面は出さない
       return showResult(d);
     }
     if (type === 'gameover') return showGameOver(d);
