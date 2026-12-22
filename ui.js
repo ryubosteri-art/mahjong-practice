@@ -463,7 +463,8 @@
     // 2タップ: 自分の番以外 (相手の番・鳴きの確認中) でも、次に切る牌を選んで上げておける
     const pre = tap2On() && !turnReq;
     if (S.lift != null && !P.hand.includes(S.lift)) S.lift = null;
-    const hintK = S.hint && S.analysis && S.analysis.type === 'turn' ? S.analysis.bestK : -1;
+    // 印はアシスタントのおすすめと同じ頻度で出す (毎打牌: 毎回 / 重要な場面: その場面だけ / 出さない: 出さない)
+    const hintK = S.hint && S.analysis && S.analysis.type === 'turn' && adviceOn(S.analysis) ? S.analysis.bestK : -1;
     // 印を付ける 1 枚 (赤・ツモ切りまで決まっていればその牌、決まっていなければ種類で選ぶ)
     const hintId = hintK >= 0 && S.analysis.bestId != null && allowed.has(S.analysis.bestId) ? S.analysis.bestId : null;
     let hintUsed = hintK < 0;
@@ -1784,7 +1785,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     $('#hint').onchange = e => { S.hint = e.target.checked; saveSettings(); render(); };
     $('#freq2').value = S.freq;
     $('#assist2').onchange = e => switchAssist(e.target.value);
-    $('#freq2').onchange = e => { S.freq = e.target.value; $('#freq').value = S.freq; saveSettings(); syncCoach(); if (S.analysis && S.pending) sayAdvice(S.analysis); };
+    $('#freq2').onchange = e => { S.freq = e.target.value; $('#freq').value = S.freq; saveSettings(); syncCoach(); if (S.analysis && S.pending) sayAdvice(S.analysis); if (S.G) render(); };
     syncCoach();
     $('#chat-form').addEventListener('submit', e => { e.preventDefault(); const q = $('#chat-in').value.trim(); if (q) { $('#chat-in').value = ''; coach('question', q); } });
     document.querySelectorAll('.chipq').forEach(b => b.onclick = () => coach('question', b.textContent));
