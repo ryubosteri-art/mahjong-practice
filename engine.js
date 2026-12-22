@@ -599,7 +599,7 @@ const MJ = (function () {
     }
     async win(list, tsumo, from) {
       const h = this.h, deltas = this.seats().map(() => 0), d = this.dealer, winners = [], N = this.n;
-      const honbaUnit = N === 3 && this.rule === 'tenhou' ? 200 : 300; // ロンの積み棒 1 本 (天鳳三麻は 200)
+      const honbaUnit = 100 * (N - 1); // ロンの積み棒 1 本: 四麻 300・三麻 200 (雀魂の三麻は 300 とする資料もあるが、確かな根拠がないので天鳳・RiichiEnv と同じにした)
       list.forEach((w, i) => {
         const r = w.result, isD = w.seat === d, delta = [0, 0, 0, 0], P0 = h.P[w.seat];
         const give = (s, v) => { delta[s] -= v; delta[w.seat] += v; };
