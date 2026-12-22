@@ -1733,6 +1733,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     syncAssist2();
     $('#setup').hidden = true;
     S.G = new MJ.Game({ players: seats, agent, emit, length: +$('#length').value, rule: S.rule });
+    S.G.onRepair = () => { console.warn('手牌に残っていた牌を直しました'); addLog('手牌の表示のずれを自動で直しました', 'warn'); };
     Stats.startGame(S.G);
     // 牌譜 (天鳳形式) の記録
     S.rec = window.Paifu ? new Paifu.Recorder(MJ, { names: seats.map(p => p.name), length: +$('#length').value, title: '麻雀練習卓' }) : null;

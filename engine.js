@@ -22,6 +22,27 @@ const MJ = (function () {
   }
   function counts(ids) { const c = new Array(34).fill(0); for (const id of ids) c[id >> 2]++; return c; }
   function sortIds(ids) { return ids.slice().sort((a, b) => (a >> 2) - (b >> 2) || a - b); }
+  // 手牌から牌を抜く処理。
+  // 対局のループの中で filter(id => id !== tile) のように書くと、iPhone の Safari で「切った牌が手牌から抜けず、
+  // 手牌が増え続ける」という報告があったため、ループの変数をつかまない単純な関数に分けている
+  function takeOut(hand, id) { const out = []; for (let i = 0; i < hand.length; i++) if (hand[i] !== id) out.push(hand[i]); return out; }
+  function takeOutKind(hand, k) { const out = []; for (let i = 0; i < hand.length; i++) if ((hand[i] >> 2) !== k) out.push(hand[i]); return out; }
+  function tilesOf(hand, k) { const out = []; for (let i = 0; i < hand.length; i++) if ((hand[i] >> 2) === k) out.push(hand[i]); return out; }
+  function redFirst(ids) { const out = []; for (let i = 0; i < ids.length; i++) if (isRed(ids[i])) out.push(ids[i]); for (let i = 0; i < ids.length; i++) if (!isRed(ids[i])) out.push(ids[i]); return out; }
+  function ponOf(melds, k) { for (let i = 0; i < melds.length; i++) if (melds[i].type === 'pon' && (melds[i].tiles[0] >> 2) === k) return melds[i]; return null; }
+  function allFirstDiscard(Ps, k) { for (let i = 0; i < Ps.length; i++) if (Ps[i].river.length !== 1 || (Ps[i].river[0].id >> 2) !== k) return false; return true; }
+  // 念のための確認: もう自分の河・副露・抜きドラにある牌が手牌に残っていたら、その牌だけを手牌から抜く。
+  // 枚数では判断しない (正しい手牌は絶対に変わらない)。抜いた枚数を返す
+  function dropGone(P) {
+    const gone = new Uint8Array(136), out = [];
+    for (let i = 0; i < P.river.length; i++) gone[P.river[i].id] = 1;
+    for (let i = 0; i < P.melds.length; i++) { const t = P.melds[i].tiles; for (let j = 0; j < t.length; j++) gone[t[j]] = 1; }
+    for (let i = 0; i < P.kita.length; i++) gone[P.kita[i]] = 1;
+    for (let i = 0; i < P.hand.length; i++) if (!gone[P.hand[i]]) out.push(P.hand[i]);
+    const n = P.hand.length - out.length;
+    if (n) P.hand = out;
+    return n;
+  }
   const r100 = x => Math.ceil(x / 100) * 100;
 
   // ---------- 向聴数 ----------
@@ -354,6 +375,7 @@ const MJ = (function () {
         if (needDraw) {
           if (rinshanNext) { drawn = h.rinshan.pop(); h.rinshan.unshift(h.wall.pop()); isRinshan = true; }
           else { if (!h.wall.length) return await this.exhaustive(); drawn = h.wall.shift(); }
+          this.checkHand(cur);
           P.hand.push(drawn); h.draws++;
         }
         P.drawn = drawn; P.furitenTemp = false; h.turn = cur;
@@ -365,8 +387,9 @@ const MJ = (function () {
         if (resp.type === 'kyuushu') return await this.abortive('九種九牌');
         if (resp.type === 'kita') {
           // 北抜き: 北を横に置いて抜きドラにし、嶺上牌を引く。鳴きと同じく一発・ダブル立直・地和・九種九牌は消える
-          const id = P.hand.find(x => (x >> 2) === 30);
-          P.hand = sortIds(P.hand.filter(x => x !== id)); P.kita.push(id); P.drawn = null;
+          const id = tilesOf(P.hand, 30)[0];
+          P.hand = sortIds(takeOut(P.hand, id)); P.kita.push(id); P.drawn = null;
+          this.checkHand(cur);
           h.calls = true;
           // 天鳳: 4 枚目の槓ドラがめくれたあとの北抜きは、ロンがなければその場で四槓流れ (2 人以上のカンのとき)
           const kanAbort = this.rule === 'tenhou' && h.kanCount === 4 && !h.pendingDora && new Set(h.kanSeats).size > 1;
@@ -384,16 +407,17 @@ const MJ = (function () {
           const k = resp.kind;
           let addId = null;
           if (resp.type === 'ankan') {
-            const tiles = P.hand.filter(id => (id >> 2) === k);
-            P.hand = P.hand.filter(id => (id >> 2) !== k);
+            const tiles = tilesOf(P.hand, k);
+            P.hand = takeOutKind(P.hand, k);
             P.melds.push({ type: 'ankan', tiles, from: cur });
           } else {
-            addId = P.hand.find(id => (id >> 2) === k);
-            P.hand = P.hand.filter(id => id !== addId);
-            const m = P.melds.find(m => m.type === 'pon' && (m.tiles[0] >> 2) === k);
+            addId = tilesOf(P.hand, k)[0];
+            P.hand = takeOut(P.hand, addId);
+            const m = ponOf(P.melds, k);
             m.type = 'kakan'; m.tiles.push(addId); m.added = addId;
           }
           P.hand = sortIds(P.hand); P.drawn = null;
+          this.checkHand(cur);
           h.kanCount++; h.kanSeats.push(cur); h.calls = true;
           if (this.rule === 'majsoul' || resp.type === 'ankan') this.flipKanDora();
           await this.emit('kan', { seat: cur, type: resp.type, kind: k });
@@ -412,11 +436,12 @@ const MJ = (function () {
           continue;
         }
         const tile = resp.tile, k = tile >> 2;
-        P.hand = sortIds(P.hand.filter(id => id !== tile));
+        P.hand = sortIds(takeOut(P.hand, tile));
         if (P.riichi) P.ippatsu = false;
         const declaring = !!resp.riichi;
         if (declaring) { P.riichi = (h.draws <= this.n && !h.calls && P.river.length === 0) ? 2 : 1; P.ippatsu = true; P.riichiTurn = P.river.length; }
         P.river.push({ id: tile, tsumogiri: tile === drawn, riichi: declaring, called: false });
+        this.checkHand(cur);
         P.discKinds.add(k); P.kuikae = []; P.drawn = null;
         for (let t = 0; t < this.n; t++) if (t !== cur && h.P[t].riichi) h.safeAfter[t].add(k);
         this.flipKanDora();
@@ -424,7 +449,7 @@ const MJ = (function () {
         await this.emit('discard', { seat: cur, tile, riichi: declaring, drawn });
         // この打牌にロンがなければ途中流局になるとき (四風連打・四槓流れ・四家立直) は、ポンやチーは聞かない
         const k1 = tile >> 2, seats4 = this.n === 4;
-        const fourWinds = seats4 && h.draws === 4 && !h.calls && k1 >= 27 && k1 <= 30 && h.P.every(q => q.river.length === 1 && (q.river[0].id >> 2) === k1);
+        const fourWinds = seats4 && h.draws === 4 && !h.calls && k1 >= 27 && k1 <= 30 && allFirstDiscard(h.P, k1);
         const fourKans = h.kanCount === 4 && new Set(h.kanSeats).size > 1;
         const ronOnly = fourWinds || fourKans || (declaring && seats4 && h.P.every(q => q.riichi));
         const res = await this.askCalls(cur, tile, { houtei: h.wall.length === 0, ronOnly });
@@ -445,13 +470,13 @@ const MJ = (function () {
           h.calls = true; h.P.forEach(q => q.ippatsu = false);
           let used;
           if (cl.type === 'chi') used = cl.combo.slice();
-          else {
-            const same = Q.hand.filter(id => (id >> 2) === k).sort((a, b) => (isRed(b) ? 1 : 0) - (isRed(a) ? 1 : 0));
-            used = same.slice(0, cl.type === 'kan' ? 3 : 2);
-          }
-          Q.hand = sortIds(Q.hand.filter(id => !used.includes(id)));
+          else used = redFirst(tilesOf(Q.hand, k)).slice(0, cl.type === 'kan' ? 3 : 2);
+          let rest = Q.hand;
+          for (let i = 0; i < used.length; i++) rest = takeOut(rest, used[i]);
+          Q.hand = sortIds(rest);
           const type = cl.type === 'kan' ? 'minkan' : cl.type;
           Q.melds.push({ type, tiles: sortIds(used.concat(tile)), called: tile, from: cur });
+          this.checkHand(cl.seat);
           Q.kuikae = cl.type === 'kan' ? [] : this.kuikaeOf(cl.type, k, used);
           const feeder = cur; // 鳴かせた人
           cur = cl.seat;
@@ -468,6 +493,11 @@ const MJ = (function () {
         }
         cur = (cur + 1) % this.n; needDraw = true; rinshanNext = false;
       }
+    }
+    // 抜いたはずの牌が手牌に残っていたら直す (ふだんは何も起きない)
+    checkHand(s) {
+      const n = dropGone(this.h.P[s]);
+      if (n) { this.repairs = (this.repairs || 0) + n; if (this.onRepair) this.onRepair(s, n); }
     }
     // 明槓・加槓の新ドラは後めくり: 次の打牌か、続けてカン (北抜き) したときにめくる。
     // 続く加槓・北抜きへのロンとの順番は、天鳳はロンの確認が先、雀魂はめくるのが先
@@ -499,14 +529,14 @@ const MJ = (function () {
       }
       const menzen = P.melds.every(m => m.type === 'ankan');
       if (!P.riichi && menzen && drawn != null && this.players[cur].score >= 1000 && h.wall.length >= this.n) {
-        for (const id of P.hand) if (isTenpai(P.hand.filter(x => x !== id), f)) o.riichi.push(id);
+        for (const id of P.hand) if (isTenpai(takeOut(P.hand, id), f)) o.riichi.push(id);
       }
       if (h.kanCount < 4 && h.wall.length > 0 && drawn != null) {
         for (let k = 0; k < 34; k++) if (c[k] === 4) {
           if (P.riichi) {
             if (k !== (drawn >> 2)) continue;
-            const before = waitsOf(P.hand.filter(id => id !== drawn), f).join();
-            const after = waitsOf(P.hand.filter(id => (id >> 2) !== k), f + 1).join();
+            const before = waitsOf(takeOut(P.hand, drawn), f).join();
+            const after = waitsOf(takeOutKind(P.hand, k), f + 1).join();
             if (before !== after || !before) continue;
           }
           o.ankan.push(k);
@@ -565,7 +595,7 @@ const MJ = (function () {
         if (!ctx.chankan && !ctx.kita && !ctx.ronOnly && h.wall.length > 0 && !P.riichi) {
           const c = counts(P.hand);
           if (c[k] >= 2) {
-            const rest = P.hand.filter(id => (id >> 2) !== k);
+            const rest = takeOutKind(P.hand, k);
             if (rest.length || c[k] > 2) o.pon = true;
           }
           if (c[k] === 3 && h.kanCount < 4) o.kan = true;
