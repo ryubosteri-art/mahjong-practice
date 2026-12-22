@@ -1054,9 +1054,30 @@
       if (d.games.length > 2000) d.games.splice(0, d.games.length - 2000);
       this.save(d);
     },
+    // 2026-12-22 より前の三麻は、ツモの打点を 3 人払いで数えていた。牌譜が残っている対局だけ、牌譜から数え直す
+    fixOldSanma() {
+      const d = this.load(), pf = new Map(PaifuStore.load().map(x => [x.id, x])); let changed = false;
+      for (const g of d.games) {
+        if (g.n !== 3 || g.tsumoFix || !g.tsumo) continue;
+        const x = pf.get(g.id); if (!x || !x.json || !Array.isArray(x.json.log)) continue;
+        let win = 0, tsumo = 0, pts = 0, ok = true;
+        for (const k of x.json.log) {
+          const res = k[k.length - 1]; if (!Array.isArray(res) || res[0] !== '和了') continue;
+          for (let i = 2; i < res.length; i += 2) {
+            const w = res[i]; if (w[0] !== x.me) continue;
+            const m = /(?:(\d+)-)?(\d+)点(∀)?/.exec(w[3]); if (!m) { ok = false; continue; }
+            win++; if (w[0] === w[1]) tsumo++;
+            pts += m[1] ? +m[1] + +m[2] : m[3] ? +m[2] * 2 : +m[2];
+          }
+        }
+        if (!ok || win !== g.win || tsumo !== g.tsumo) continue; // 牌譜と回数が合わない対局は触らない
+        g.winPts = pts; g.tsumoFix = 1; changed = true;
+      }
+      if (changed) this.save(d);
+    },
     startGame(G) {
       const opp = G.players.filter((p, s) => s !== S.me).map(p => p.type).sort();
-      this.cur = { id: Date.now(), at: new Date().toISOString(), rule: G.rule, length: G.length, n: G.n, opp, done: false,
+      this.cur = { id: Date.now(), at: new Date().toISOString(), rule: G.rule, length: G.length, n: G.n, opp, done: false, tsumoFix: 1,
         hands: 0, win: 0, tsumo: 0, winPts: 0, dealin: 0, dealinPts: 0, riichi: 0, furo: 0, draw: 0, drawTen: 0, rank: null, score: null };
       this.hand = null;
       this.put();
@@ -1076,8 +1097,9 @@
         const val = (w, tsumo) => {
           const isD = w.seat === G.dealer;
           if (!tsumo) return MJ.payOf(w.result.base, isD, false).ron;
+          // 三麻はツモ損 (払うのは 2 人)
           const p = MJ.payOf(w.result.base, isD, true);
-          return isD ? p.all * 3 : p.dealer + p.child * 2;
+          return isD ? p.all * (G.n - 1) : p.dealer + p.child * (G.n - 2);
         };
         if (d.kind === 'tsumo' || d.kind === 'ron') {
           const mine = d.winners.find(w => w.seat === me);
@@ -1167,19 +1189,24 @@
       cur.games = cur.games.concat(add).sort((a, b) => a.id - b.id); Stats.save(cur);
       let pf = 0;
       if (Array.isArray(d.paifu)) { const l = PaifuStore.load(), ids = new Set(l.map(x => x.id)); for (const x of d.paifu) if (x && x.json && !ids.has(x.id)) { l.push(x); pf++; } l.sort((a, b) => a.id - b.id); PaifuStore.save(l.slice(-PaifuStore.MAX)); }
+      Stats.fixOldSanma();
       const dup = d.stats.games.length - add.length;
       done(add.length ? `${add.length}対局ぶんの成績を読み込みました${dup ? `（すでにあった${dup}対局は飛ばしました）` : ''}。${pf ? `牌譜も${pf}件読み込みました。` : ''}` : `新しい成績はありませんでした（このファイルの${dup}対局は、もう読み込まれています）。${pf ? `牌譜は${pf}件読み込みました。` : ''}`);
     };
     fr.onerror = () => done('ファイルを読めませんでした。');
     fr.readAsText(file);
   }
+  // 四人麻雀と三人麻雀は分けて見せる。開いたときは最後に遊んだほう
+  function openStats(back) {
+    const g = Stats.load().games, last = g[g.length - 1];
+    showStats.f = Object.assign({ opp: 'all', rule: 'all' }, showStats.f, { n: last && last.n === 3 ? 3 : 4 });
+    showStats(back);
+  }
   function showStats(back) {
-    const ov = $('#stats'), all = Stats.load().games;
-    const f = showStats.f || (showStats.f = { opp: 'all', rule: 'all', n: 'all' });
-    if (!f.n) f.n = 'all';
+    const ov = $('#stats'), f = showStats.f, all = Stats.load().games.filter(g => (g.n || 4) === f.n);
     const opps = [...new Set(all.map(g => oppLabel(g.opp)))];
     if (f.opp !== 'all' && !opps.includes(f.opp)) f.opp = 'all';
-    const gs = all.filter(g => (f.opp === 'all' || oppLabel(g.opp) === f.opp) && (f.rule === 'all' || g.rule === f.rule) && (f.n === 'all' || String(g.n || 4) === f.n));
+    const gs = all.filter(g => (f.opp === 'all' || oppLabel(g.opp) === f.opp) && (f.rule === 'all' || g.rule === f.rule));
     const sum = k => gs.reduce((a, g) => a + (g[k] || 0), 0);
     const hands = sum('hands'), done = gs.filter(g => g.done && g.rank);
     const pct = (a, b) => b ? (a / b * 100).toFixed(1) + '%' : '—';
@@ -1192,11 +1219,12 @@
     const pfIds = new Set(PaifuStore.load().map(x => x.id));
     const recent = gs.slice().reverse().slice(0, 10).map(g => {
       const dt = new Date(g.at), ds = `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
-      return `<tr><td>${ds}</td><td>${g.done ? `<b>${g.rank}位</b>` : '<span class="muted">途中まで</span>'}</td><td class="num">${g.score != null ? g.score.toLocaleString() + '点' : ''}</td><td>${esc(oppLabel(g.opp))}</td><td>${g.n === 3 ? '三麻・' : ''}${g.rule === 'tenhou' ? '天鳳' : '雀魂'}${g.length === 2 ? '・東南' : ''}</td><td>${pfIds.has(g.id) ? `<button class="mini" data-pfid="${g.id}">牌譜</button>` : ''}</td></tr>`;
+      return `<tr><td>${ds}</td><td>${g.done ? `<b>${g.rank}位</b>` : '<span class="muted">途中まで</span>'}</td><td class="num">${g.score != null ? g.score.toLocaleString() + '点' : ''}</td><td>${esc(oppLabel(g.opp))}</td><td>${g.rule === 'tenhou' ? '天鳳' : '雀魂'}${g.length === 2 ? '・東南' : ''}</td><td>${pfIds.has(g.id) ? `<button class="mini" data-pfid="${g.id}">牌譜</button>` : ''}</td></tr>`;
     }).join('');
     const sel = (id, cur, opts) => `<select id="${id}">${opts.map(([v, l]) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
     ov.innerHTML = `<div class="dlg"><h2>成績</h2>
-      <div class="st-filters">人数 ${sel('st-n', f.n, [['all', 'すべて'], ['4', '四人'], ['3', '三人']])} 対戦相手 ${sel('st-opp', f.opp, [['all', 'すべて'], ...opps.map(o => [o, o])])} ルール ${sel('st-rule', f.rule, [['all', 'すべて'], ['majsoul', '雀魂'], ['tenhou', '天鳳']])}</div>
+      <div class="st-tabs" role="group">${[[4, '四人麻雀'], [3, '三人麻雀']].map(([n, l]) => `<button type="button" data-stn="${n}" aria-pressed="${f.n === n}">${l}</button>`).join('')}</div>
+      <div class="st-filters">対戦相手 ${sel('st-opp', f.opp, [['all', 'すべて'], ...opps.map(o => [o, o])])} ルール ${sel('st-rule', f.rule, [['all', 'すべて'], ['majsoul', '雀魂'], ['tenhou', '天鳳']])}</div>
       ${gs.length ? `
       <div class="st-grid">
         ${card('平均順位', avgRank, `${done.length}戦`)}
@@ -1225,10 +1253,10 @@
     ov.hidden = false;
     $('#st-opp').onchange = e => { f.opp = e.target.value; showStats(back); };
     $('#st-rule').onchange = e => { f.rule = e.target.value; showStats(back); };
-    $('#st-n').onchange = e => { f.n = e.target.value; showStats(back); };
+    ov.querySelectorAll('[data-stn]').forEach(b => b.onclick = () => { f.n = +b.dataset.stn; showStats(back); $(`#stats [data-stn="${f.n}"]`).focus(); });
     $('#st-close').onclick = () => { ov.hidden = true; };
     $('#st-reset').onclick = () => {
-      if (!$('#st-reset').dataset.sure) { $('#st-reset').dataset.sure = '1'; $('#st-reset').textContent = 'もう一度押すと全部消えます'; return; }
+      if (!$('#st-reset').dataset.sure) { $('#st-reset').dataset.sure = '1'; $('#st-reset').textContent = 'もう一度押すと、四人・三人とも全部消えます'; return; }
       Stats.save({ games: [] }); PaifuStore.save([]);
       // 対局中なら、その対局はここから先だけ数える
       if (Stats.cur && !Stats.cur.done) { Object.assign(Stats.cur, { hands: 0, win: 0, tsumo: 0, winPts: 0, dealin: 0, dealinPts: 0, riichi: 0, furo: 0, draw: 0, drawTen: 0 }); Stats.put(); }
@@ -1499,7 +1527,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     const pt = (s, i) => { const v = (G.players[s].score - RET) / 1000 + UMA[i] + (i === 0 ? OKA : 0); return (v > 0 ? '+' : '') + v.toFixed(1); };
     const rows = d.ranking.map((s, i) => `<tr class="${s === S.me ? 'me' : ''}"><td>${i + 1}位</td><td>${esc(G.players[s].name)}</td><td class="num"><b>${G.players[s].score.toLocaleString()}</b></td>${tenhou ? `<td class="num">${pt(s, i)}</td>` : ''}</tr>`).join('');
     ov.innerHTML = `<div class="dlg"><h2>終局</h2><table class="scores">${rows}</table><div class="st-actions"><button class="stats-btn" id="go-paifu">📄 牌譜・検討</button><button class="stats-btn" id="go-stats">📊 成績を見る</button><button class="primary" id="again">新しく対局する</button></div></div>`;
-    $('#go-stats').onclick = () => showStats(true);
+    $('#go-stats').onclick = () => openStats(true);
     const pfId = S.recInfo && S.recInfo.id;
     if (pfId && PaifuStore.get(pfId)) $('#go-paifu').onclick = () => showPaifu(pfId); else $('#go-paifu').hidden = true;
     ov.hidden = false;
@@ -1787,7 +1815,8 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     };
     ['opp1', 'opp2', 'opp3', 'assist'].forEach(id => $('#' + id).addEventListener('change', syncNote));
     $('#players').onchange = () => { syncPlayers(); syncNote(); }; syncPlayers(); syncNote();
-    $('#stats-btn').onclick = () => showStats(false);
+    Stats.fixOldSanma();
+    $('#stats-btn').onclick = () => openStats(false); $('#setup-stats').onclick = () => openStats(true);
     $('#quit-btn').onclick = quitGame;
     $('#speed').oninput = e => { S.speedLv = +e.target.value; $('#speed-lab').textContent = speedName(S.speedLv); };
     $('#speed').onchange = e => { S.speedLv = +e.target.value; $('#speed-lab').textContent = speedName(S.speedLv); saveSettings(); };
