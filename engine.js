@@ -681,7 +681,7 @@ const MJ = (function () {
     const vis = G.visible(viewer);
     if (k >= 27) {
       const rem = 4 - vis[k];
-      if (rem <= 0) return 0; if (rem === 1) return 1;
+      if (rem <= 0) return 0.5; if (rem === 1) return 1; // 4 枚見えでも国士無双には当たる (0 = 現物だけ)
       const yh = k >= 31 || k === G.seatWind(target) || k === G.roundWind();
       return rem === 2 ? (yh ? 3 : 2) : (yh ? 5 : 3.5);
     }
@@ -691,6 +691,13 @@ const MJ = (function () {
     if (n === 1 || n === 7) return 6 - 3 * cov;
     if (n === 2 || n === 6) return 8 - 4.5 * cov;
     return cov >= 2 ? 3.5 : 11 - 4 * cov;
+  }
+  // 相手が k 待ちの国士無双でありうるか: 鳴き・カンがなく、ほかの么九牌がどれも 4 枚見えにはなっていない
+  function kokushiLive(G, viewer, k, target) {
+    if (G.h.P[target].melds.length) return false;
+    const vis = G.visible(viewer);
+    for (let t = 0; t < 34; t++) if (t !== k && isYao(t) && vis[t] >= 4) return false;
+    return true;
   }
   // 数牌 k への両面待ちの「側」ごとの状態: suji=スジ / nc=ノーチャンス(壁) / oc=ワンチャンス / open=無スジ
   function sidesOf(G, viewer, k, target) {
@@ -712,7 +719,7 @@ const MJ = (function () {
     if (k >= 27) {
       const rem = 4 - G.visible(viewer)[k];
       const yh = k >= 31 || k === G.seatWind(target) || k === G.roundWind();
-      if (rem <= 0) return '4枚とも見えていて当たらない';
+      if (rem <= 0) return kokushiLive(G, viewer, k, target) ? '4枚とも見えている。国士無双にだけ当たる' : '4枚とも見えていて当たらない';
       if (rem === 1) return '残り1枚。単騎待ちでしか当たらない';
       return `まだ${rem}枚見えていない${yh ? '役牌' : '字牌'}。単騎・シャンポン待ちに当たる`;
     }

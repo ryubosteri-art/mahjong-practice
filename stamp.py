@@ -1,5 +1,11 @@
 # 更新したときに古いJSがブラウザに残らないよう、読み込むファイルに版番号を付ける
-import hashlib, re, datetime
+import glob, hashlib, json, re, datetime
+# AI のデータの大きさと SHA-256 を aidata.js に書き込む (読み込んだ中身が壊れていないかの確認用)
+data = ['mikiri.wasm', 'ort/ort-wasm-simd-threaded.wasm', *glob.glob('models/*.safetensors'), *glob.glob('pxr/*.onnx'), 'pxr/pxrw.wasm', 'pxr/init.bin', 'pxr/manifest.json', *glob.glob('epsilon/data/*.bin'), *glob.glob('epsilon/data/*.json')]
+sums = {f: [len(b), hashlib.sha256(b).hexdigest()] for f in sorted(data) for b in [open(f, 'rb').read()]}
+a = open('aidata.js', encoding='utf-8').read()
+a2 = re.sub(r'/\*SUMS\*/.*?/\*END\*/', lambda m: '/*SUMS*/' + json.dumps(sums, separators=(',', ':')) + '/*END*/', a, flags=re.S)
+if a2 != a: open('aidata.js', 'w', encoding='utf-8').write(a2)
 files = ['engine.js', 'miai-bridge.js', 'ui.js', 'miai-worker.js', 'miai.js', 'pxr-bridge.js', 'pxr-core.js', 'pxr-worker.js', 'pxr/manifest.json', 'table3d.js', 'paifu.js', 'aidata.js', 'i18n.js', 'epsilon-worker.js', 'epsilon/model.js', 'epsilon/tokenizer.js', 'epsilon/bridge.js', 'epsilon/tokenizer3p.js']
 v = hashlib.sha1(b''.join(open(f, 'rb').read() for f in files)).hexdigest()[:8]
 h = open('index.html', encoding='utf-8').read()
