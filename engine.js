@@ -368,11 +368,14 @@ const MJ = (function () {
           const id = P.hand.find(x => (x >> 2) === 30);
           P.hand = sortIds(P.hand.filter(x => x !== id)); P.kita.push(id); P.drawn = null;
           h.calls = true;
+          // 天鳳: 4 枚目の槓ドラがめくれたあとの北抜きは、ロンがなければその場で四槓流れ (2 人以上のカンのとき)
+          const kanAbort = this.rule === 'tenhou' && h.kanCount === 4 && !h.pendingDora && new Set(h.kanSeats).size > 1;
           if (this.rule === 'majsoul') this.flipKanDora();
           await this.emit('kita', { seat: cur, tile: id });
           const res = await this.askCalls(cur, id, { kita: true, houtei: false });
           if (res.rons.length) return await this.win(res.rons, false, cur);
           h.P.forEach(q => q.ippatsu = false); // 一発が消えるのは、抜いた北へのロンがなかったあと
+          if (kanAbort) return await this.abortive('四槓流れ');
           this.flipKanDora();
           needDraw = true; rinshanNext = true;
           continue;
