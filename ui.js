@@ -964,6 +964,7 @@
     const usePxr = !!(S.pxr && S.assistPxr && !S.pxr.broken);
     const useEps = !usePxr && !!(S.eps && S.assistEps && !S.eps.broken);
     const useMiai = !usePxr && !useEps && S.miai && S.assistMiai;
+    S.analysis.ai = !!(useMiai || usePxr || useEps); // AI が考え終わるまでは A.miai が空
     $('#engine').innerHTML = `<div class="eng-rec">${esc(localComment(S.analysis))}</div>` + engineHTML(S.analysis);
     if (S.assistNote) { postEvent(S.assistNote); say(S.assistNote); S.assistNote = ''; }
     if (useMiai) {
@@ -1026,8 +1027,16 @@
     if (S.freq === 'key') return A.type === 'call' || A.tenpai.length > 0 || A.threats.length > 0 || A.sh <= 1;
     return true;
   }
+  // 対局中に頻度を「出さない」から切り替えたとき、今の打牌のアシスタント欄の文章をその場で出す
+  // (AI が考え中なら、考え終わったときに出るので何もしない)
+  function noteNow() {
+    const A = S.analysis, pd = S.pending;
+    if (!A || !pd || S.sampleOK || (A.ai && !A.miai)) return;
+    engineNote(A, pd.req.opts);
+  }
   function engineNote(A, o) {
-    if (!adviceOn(A)) return;
+    if (!adviceOn(A) || A.noted) return;
+    A.noted = true; // 同じ打牌で 2 回出さない
     msgAdd('a', localComment(A), adviceTask(A, o).meta);
   }
   // 「出さない」のときはアシスタント欄の中身をしまう (おすすめ表示の選択欄だけ残す)
@@ -1785,7 +1794,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     $('#hint').onchange = e => { S.hint = e.target.checked; saveSettings(); render(); };
     $('#freq2').value = S.freq;
     $('#assist2').onchange = e => switchAssist(e.target.value);
-    $('#freq2').onchange = e => { S.freq = e.target.value; $('#freq').value = S.freq; saveSettings(); syncCoach(); if (S.analysis && S.pending) sayAdvice(S.analysis); if (S.G) render(); };
+    $('#freq2').onchange = e => { S.freq = e.target.value; $('#freq').value = S.freq; saveSettings(); syncCoach(); if (S.analysis && S.pending) { sayAdvice(S.analysis); noteNow(); } if (S.G) render(); };
     syncCoach();
     $('#chat-form').addEventListener('submit', e => { e.preventDefault(); const q = $('#chat-in').value.trim(); if (q) { $('#chat-in').value = ''; coach('question', q); } });
     document.querySelectorAll('.chipq').forEach(b => b.onclick = () => coach('question', b.textContent));
