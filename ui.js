@@ -45,7 +45,7 @@
       if (this.mode !== mode) { this.ws.forEach(w => w.terminate()); this.ws = []; this.next = 0; if (this.bytes) this.bytes.model = null; this.mode = mode; }
       if (this.ws.length >= n) return;
       if (!this.bytes) this.bytes = { wasm: await this.fetchBytes(new URL('mikiri.wasm', location.href).href), model: null };
-      if (!this.bytes.model) this.bytes.model = await this.fetchBytes(new URL(`models/riichi-${mode}-2612.safetensors`, location.href).href, onProgress);
+      if (!this.bytes.model) this.bytes.model = await this.fetchBytes(new URL(`models/riichi-${mode}-2613.safetensors`, location.href).href, onProgress);
       while (this.ws.length < n) {
         const w = new Worker('miai-worker.js' + (window.APP_VER ? '?v=' + window.APP_VER : ''));
         w.onmessage = ({ data }) => { const p = this.wait[data.id]; if (!p) return; delete this.wait[data.id]; data.ok ? p.res(data) : p.rej(new Error(data.error)); };
@@ -161,6 +161,8 @@
   };
   // AI のデータ (Miai/pxr のモデルなど) は端末の Cache Storage に保存して、2回目からはそこから読む。
   // 中身を差し替えるときは AI_CACHE の名前の数字を上げる (古いものは自動で消す)
+  // 入れ替えた古い Miai のデータも消す (端末の容量を空ける)
+  try { if (window.caches) caches.open(AI_CACHE).then(c => c.keys().then(ks => ks.filter(k => /\/models\/riichi-[34]p-2612\.safetensors$/.test(k.url)).forEach(k => c.delete(k)))).catch(() => { }); } catch (e) { }
   try { if (window.caches) caches.keys().then(ks => ks.filter(k => k.startsWith('mj-ai-') && k !== AI_CACHE).forEach(k => caches.delete(k))).catch(() => { }); } catch (e) { }
   let S_setup0 = null;
   try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); S_setup0 = sv.setup || null; if (sv.reveal) S.reveal = true; Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint, speedLv: sv.speedLv || S.speedLv, tilt: sv.tilt !== false, sfx: sv.sound !== false, tap2: !!sv.tap2, players: sv.players === 3 ? 3 : 4, rule: sv.rule === 'tenhou' ? 'tenhou' : 'majsoul' }); } catch (e) { }
