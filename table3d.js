@@ -233,12 +233,15 @@ function seatGroup(s, st) {
   const meldW = s.melds.reduce((a, m) => a + m.tiles.reduce((b, t) => b + (t.side ? L : W) + GAP, 0) + 0.35, 0);
   const handW = n ? n * (W + GAP) + (s.drawn ? 0.4 : 0) : 0;
   const total = handW + (n && meldW ? 0.6 : 0) + meldW;
+  const row = new THREE.Group(); // 手牌と鳴いた牌だけのまとまり (長すぎるときに縮めるため)
+  row.position.z = edgeZ; grp.add(row);
+  const put = t => { t.position.z -= edgeZ; row.add(t); };
   let hx = -total / 2;
   for (let i = 0; i < n; i++) {
     if (s.drawn && i === n - 1) hx += 0.4;
     const t = standing(s.hand[i], s.show); t.position.set(hx + W / 2, 0, edgeZ);
     if (i === s.pull) { t.position.y += 0.7; t.position.z -= 1.0; } // これから切る牌: 持ち上げて手前 (卓の中央側) に出す
-    grp.add(t); hx += W + GAP;
+    put(t); hx += W + GAP;
   }
   let mx = total / 2;
   const mz = edgeZ - 0.1;
@@ -249,15 +252,40 @@ function seatGroup(s, st) {
       if (mt.side) {
         t.rotation.y = Math.PI / 2; mx -= L;
         t.position.set(mx + L / 2, 0, mz + (L - W) / 2);
-        if (mt.stack != null) { const t2 = tile(mt.stack); t2.rotation.y = Math.PI / 2; t2.position.set(mx + L / 2, 0, mz + (L - W) / 2 - W - GAP); grp.add(t2); }
+        if (mt.stack != null) { const t2 = tile(mt.stack); t2.rotation.y = Math.PI / 2; t2.position.set(mx + L / 2, 0, mz + (L - W) / 2 - W - GAP); put(t2); }
       } else { mx -= W; t.position.set(mx + W / 2, 0, mz); }
-      mx -= GAP; grp.add(t);
+      mx -= GAP; put(t);
     }
     mx -= 0.35;
   });
   grp.rotation.y = s.r * Math.PI / 2;
-  grp.userData.half = Math.max(total / 2, 3);
+  grp.userData.half = Math.max(total / 2, 3); grp.userData.row = row; grp.userData.edgeZ = edgeZ;
   return grp;
+}
+
+// 鳴き・カン・北抜きで手牌の列が長くなり、画面からはみ出すときだけ、その人の列を奥へずらし、足りないぶんだけ縮める。
+// 収まっていれば何もしない (鳴いていない人は必ず元のまま)
+const TAG_H = 38; // 左右の人は、列の手前に名前札を置くぶんも空ける
+function fitRows(groups) {
+  const w = host.clientWidth, h = host.clientHeight || w, v = new THREE.Vector3(), far = groups.length === 3 ? 11 : 9.6;
+  groups.forEach(([s, g]) => {
+    const u = g.userData; u.k = 1; u.dx = 0;
+    if (s.r === 0 || !s.melds.length) return;
+    // ツモった牌があるときと無いときで大きさが変わらないように、いつもツモ牌があるものとして測る
+    const half = u.half + (s.drawn ? 0 : (W + GAP + 0.4) / 2);
+    if (s.r === 2) u.k = Math.min(1, 8.9 / half); // 対面: 左右の人の列に重ならない幅まで
+    else {
+      g.updateMatrixWorld(true);
+      const dir = Math.sin(g.rotation.y) > 0 ? 1 : -1; // 列の向きのうち、奥の側
+      const inside = (k, d) => [-0.75, 0.75].every(dz => {
+        v.set(dir * (d - half * k), 1.4 * k, u.edgeZ + dz * k).applyMatrix4(g.matrixWorld).project(camera);
+        const x = (v.x + 1) / 2 * w, y = (1 - v.y) / 2 * h;
+        return x >= 2 && x <= w - 2 && y <= h - TAG_H;
+      });
+      find: for (let k = 1; k > 0.5; k -= 0.01) for (let d = 0; d <= Math.max(0, far - half * k); d += 0.1) if (inside(k, d)) { u.k = k; u.dx = dir * d; break find; }
+    }
+    u.row.scale.setScalar(u.k); u.row.position.x = u.dx;
+  });
 }
 
 // 相手の名前札 (HTML)。手牌の列の端 (画面で見て奥側) に置く
@@ -271,10 +299,10 @@ function nameTags(groups) {
     if (s.r === 0) return;
     g.updateMatrixWorld(true);
     const at = (x, z) => { v.set(x, 1.4, z).applyMatrix4(g.matrixWorld).project(camera); return { x: (v.x + 1) / 2 * w, y: (1 - v.y) / 2 * h }; };
-    const half = g.userData.half + 0.4;
+    const half = g.userData.half * g.userData.k + 0.4, dx = g.userData.dx;
     let p;
     if (s.r === 2) p = at(0, 10.1 + 1.6); // 対面: 手牌の奥
-    else { const a = at(-half, 10.1), b = at(half, 10.1); p = a.y > b.y ? a : b; p.y += 26; } // 上家・下家: 手牌の列の手前の端 (奥だと対面の手牌に重なるため)
+    else { const a = at(dx - half, 10.1), b = at(dx + half, 10.1); p = a.y > b.y ? a : b; p.y += 26; } // 上家・下家: 手牌の列の手前の端 (奥だと対面の手牌に重なるため)
     html.push(`<div class="ntag r${s.r} t-${s.type || ''}${s.turn ? ' turn' : ''}" style="left:${p.x.toFixed(0)}px;top:${p.y.toFixed(0)}px"><span class="ni">${s.icon || ''}</span>${esc3(s.name)}</div>`);
   });
   box.innerHTML = html.join('');
@@ -282,6 +310,9 @@ function nameTags(groups) {
   box.querySelectorAll('.ntag').forEach(el => {
     const hw = el.offsetWidth / 2 + 4, x = parseFloat(el.style.left);
     el.style.left = Math.min(w - hw, Math.max(hw, x)) + 'px';
+    // 下にもはみ出さない (自分の手牌に重ならないように)
+    const hh = el.offsetHeight / 2 + 3;
+    el.style.top = Math.min(h - hh, parseFloat(el.style.top)) + 'px';
   });
 }
 const esc3 = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -295,8 +326,8 @@ function fit() {
   camera.aspect = w / h;
   camera.position.set(0, 27, 15.5); camera.lookAt(0, 0, -0.9);
   camera.updateProjectionMatrix();
+  if (lastGroups) { fitRows(lastGroups); nameTags(lastGroups); }
   draw();
-  if (lastGroups) nameTags(lastGroups);
 }
 
 function clear(g) {
@@ -328,6 +359,7 @@ export const Table3D = {
     const n = st.dora.length, sc = 0.85, step = W * sc + 0.08;
     st.dora.forEach((id, i) => { const t = tile(id, { noDora: true }); t.scale.setScalar(sc); t.position.set((i - (n - 1) / 2) * step, 0.5, 0.55); root.add(t); });
     paintPanel(st);
+    fitRows(groups);
     renderer.shadowMap.needsUpdate = true;
     draw();
     nameTags(groups);
