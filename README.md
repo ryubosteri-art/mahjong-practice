@@ -18,11 +18,11 @@ CPUやMiai相手に四人東風戦(設定で東南戦も可)を打ちながら�
 - `miai-bridge.js` : 対局の進行を MJAI イベントに変換して Miai に渡す
 - `miai-worker.js`, `miai.js` : Miai をブラウザの別スレッドで動かす
 - `mikiri.wasm` : 推論エンジン Mikiri をブラウザ向けにビルドしたもの
-- `models/riichi-4p-2612.safetensors` : Miai の四人麻雀モデル
+- `models/riichi-4p-2613.safetensors` : Miai の四人麻雀モデル
 
 ## クレジットとライセンス
 - 麻雀AI: **Miai Mahjong by nanomena** — https://riichi.miai.moe/
-- モデル `models/riichi-4p-2612.safetensors` は Miai Riichi Viewer 0.90.build261217 に同梱のものを改変せずに再配布している。
+- モデル `models/riichi-4p-2613.safetensors` は Mikiri v2613 のリリースで配布されているものを改変せずに再配布している。
   ライセンスは Miai Model License 1.0(全文: [MODEL-LICENSE.txt](MODEL-LICENSE.txt))、Copyright (c) 2026 nanomena。
 - 推論エンジン [Mikiri](https://github.com/nanomena/mikiri) は MIT License(全文: [LICENSE-mikiri.txt](LICENSE-mikiri.txt))、Copyright (c) 2026 nanomena。
   `mikiri.wasm` は Emscripten の代わりに wasi-sdk 35 でビルドしたもの。ブラウザで設定ファイルを読めないため、`src/mikiri/riichi/bots.cpp` で `mikiri.json` の内容を埋め込む変更だけを加えている。
@@ -48,7 +48,7 @@ Settings → Pages で `main` ブランチの `/ (root)` を選ぶと公開さ�
 
 対局設定の「人数」で三人麻雀(三麻)も選べます。2m〜8m なし・チーなし・北抜き(抜きドラ)・ツモ損あり・35000点持ちで、40000点を基準に延長と和了止めを判定します。
 雀魂ルールと天鳳ルールの違い(天鳳の終局スコアは 40000点返し・ウマ+20/0/-20)も切り替えに合わせています。
-Miai は三人麻雀用のモデル `models/riichi-3p-2612.safetensors`(Miai Riichi Viewer 0.90.build261217 同梱、改変なし、sha256 は配布元の sha256.json と一致)を使います。pxr は四人麻雀専用です。
+Miai は三人麻雀用のモデル `models/riichi-3p-2613.safetensors`(Mikiri v2613 のリリースで配布、改変なし、sha256 は配布元の SHA256SUMS と一致)を使います。pxr は四人麻雀専用です。
 
 ## 牌譜・成績の書き出し
 
