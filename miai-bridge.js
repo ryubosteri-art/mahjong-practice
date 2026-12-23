@@ -1,5 +1,5 @@
 // 対局エンジン(MJ.Game) の進行を MJAI イベントに変換して Miai のセッションに流す
-// backend: { session(seat, eastOnly, bot) -> Promise<sid>, feed(sid, events) -> Promise<result>, close(sid) }
+// backend: { session(seat, eastOnly, bot, near) -> Promise<sid>, feed(sid, events) -> Promise<result>, close(sid) }
 (function (root) {
   'use strict';
   const HON = ['E', 'S', 'W', 'N', 'P', 'F', 'C'];
@@ -23,14 +23,23 @@
   }
 
   class MiaiTable {
+    // opts.bots: 席ごとの打ち方 { 席: 'A' | 'B' | 'C' } (A: トップ狙い / B: バランス / C: ラス回避)
     constructor(MJ, backend, seats, opts = {}) {
-      this.MJ = MJ; this.be = backend; this.seats = seats; this.bot = opts.bot || 'B';
-      this.sid = {}; this.last = {}; this.seq = 0; this.chain = {}; this.sent = {}; this.broken = false; this.started = false; this.reachFed = {};
+      this.MJ = MJ; this.be = backend; this.seats = seats;
+      this.seq = 0; this.sent = {}; this.broken = false; this.reachFed = {};
+      this.bots = {};  // 今使う打ち方
+      this.base = {};  // 対局開始時の打ち方 (切り替えに失敗したらここへ戻す)
+      this.hist = {};  // この局でその席に見えたイベント
+      this.sess = {};  // 席 → 打ち方 → { h: セッション, queued: hist のどこまで渡したか, chain, last }
+      for (const s of seats) { this.bots[s] = this.base[s] = (opts.bots && opts.bots[s]) || opts.bot || 'B'; this.hist[s] = []; this.sess[s] = {}; }
       this.onError = opts.onError || (e => console.warn('Miai:', e));
+      this.onSwitchError = opts.onSwitchError || (() => { });
     }
     async init(eastOnly) {
-      for (const s of this.seats) this.sid[s] = await this.be.session(s, eastOnly, this.bot);
+      this.eastOnly = eastOnly;
+      for (const s of this.seats) this.sess[s][this.bots[s]] = { h: await this.be.session(s, eastOnly, this.bots[s]), fresh: true, queued: 0, chain: Promise.resolve(), last: null };
     }
+    cur(seat) { return this.sess[seat][this.bots[seat]]; }
     // 全セッションに同じ公開イベントを流す。privFor: そのセッションにだけ見せる版
     // 対局は待たせず、席ごとの列に積んで裏で順番に処理する
     broadcast(events, privFor) {
@@ -40,17 +49,43 @@
         const evs = privFor ? privFor(s) : events;
         if (!evs.length) continue;
         this.sent[s] = seq;
-        this.chain[s] = (this.chain[s] || Promise.resolve()).then(async () => {
-          if (this.broken) return;
-          try {
-            const r = await this.be.feed(this.sid[s], evs);
-            if (r.acted) this.last[s] = Object.assign(r, { seq });
-          } catch (e) { if (!this.broken) { this.broken = true; this.onError(e); } }
-        });
+        this.hist[s].push(...evs);
+        this.sync(s);
       }
     }
+    // 今使う打ち方のセッションに、まだ渡していないイベントを渡す
+    sync(s) {
+      const bot = this.bots[s], x = this.sess[s][bot], seq = this.sent[s];
+      const evs = this.hist[s].slice(x.queued);
+      if (this.broken || !evs.length) return;
+      x.queued = this.hist[s].length;
+      if (x.fresh) { x.fresh = false; evs.unshift({ type: 'start_game' }); }
+      x.chain = x.chain.then(async () => {
+        if (this.broken || x.dead) return;
+        try {
+          if (x.h == null) x.h = await this.be.session(s, this.eastOnly, bot, this.sess[s][this.base[s]].h);
+          const r = await this.be.feed(x.h, evs);
+          if (r.acted) x.last = Object.assign(r, { seq });
+        } catch (e) {
+          if (this.broken) return;
+          if (bot === this.base[s]) { this.broken = true; this.onError(e); return; }
+          // 対局中に切り替えた打ち方だけが失敗: 開始時の打ち方に戻して対局は続ける
+          x.dead = true; delete this.sess[s][bot];
+          if (this.bots[s] === bot) { this.bots[s] = this.base[s]; this.sync(s); this.onSwitchError(s, bot, e); }
+        }
+      });
+    }
+    // 対局中に打ち方を変える。初めて選んだ打ち方には、この局の流れを最初から読ませる。
+    // 一度使ったセッションは残しておき、次に選んだときは足りない分だけ渡す (すぐ切り替わる)
+    setBot(seat, bot) {
+      this.bots[seat] = bot;
+      if (!this.sess[seat][bot]) this.sess[seat][bot] = { h: null, fresh: true, queued: 0, chain: Promise.resolve(), last: null };
+      const n = this.hist[seat].length - this.sess[seat][bot].queued;
+      this.sync(seat);
+      return n; // これから読ませるイベントの数
+    }
     // その席に積んだイベントの処理が終わるのを待つ
-    async ready(seat) { await (this.chain[seat] || Promise.resolve()); }
+    async ready(seat) { const x = this.cur(seat); if (x) await x.chain; }
     doraEvents(G) {
       const out = [];
       while (this.knownDora < G.h.doraCount) out.push({ type: 'dora', dora_marker: pai(this.MJ, G.h.doraInds[this.knownDora++]) });
@@ -60,16 +95,16 @@
     async onEvent(G, type, d) {
       const MJ = this.MJ, h = G.h;
       if (type === 'handStart') {
-        this.broken = false; this.last = {}; this.reachFed = {}; this.knownDora = 1;
+        this.broken = false; this.reachFed = {}; this.knownDora = 1;
+        for (const s of this.seats) { this.hist[s] = []; for (const b in this.sess[s]) { this.sess[s][b].queued = 0; this.sess[s][b].last = null; } }
         const base = {
           type: 'start_kyoku', bakaze: HON[Math.min(3, Math.floor(G.round / G.n))], kyoku: G.round % G.n + 1,
           honba: G.honba, kyotaku: G.kyotaku, oya: G.dealer, dora_marker: pai(MJ, h.doraInds[0]),
           scores: G.players.map(p => p.score)
         };
-        const first = !this.started; this.started = true;
         this.broadcast(null, s => {
           const ev = Object.assign({}, base, { tehais: G.seats().map(t => t === s ? h.P[t].hand.map(id => pai(MJ, id)) : Array(13).fill('?')) });
-          return first ? [{ type: 'start_game' }, ev] : [ev];
+          return [ev];
         });
         return;
       }
@@ -105,7 +140,7 @@
       }
     }
     // そのセッションの最新の判断 (推奨手リスト付き)
-    advice(seat) { const r = this.last[seat]; return !this.broken && r && r.seq === this.sent[seat] ? r : null; }
+advice(seat) { const x = this.cur(seat), r = x && x.last; return !this.broken && r && r.seq === this.sent[seat] ? r : null; }
     // Miai席の判断を MJ.Game の応答形式に変換。使えないときは null
     async decide(G, seat, req) {
       await this.ready(seat);
@@ -120,7 +155,11 @@
         if (rep.type === 'kakan') { const p = paiKind(rep.pai); if (p) return { type: 'kakan', kind: p.k }; }
         if (rep.type === 'reach') {
           try {
-            const r2 = await (this.chain[seat] = this.chain[seat].then(() => this.be.feed(this.sid[seat], [{ type: 'reach', actor: seat }])));
+            const x = this.cur(seat), ev = { type: 'reach', actor: seat };
+            this.hist[seat].push(ev); x.queued = this.hist[seat].length;
+            const p = x.chain.then(() => this.be.feed(x.h, [ev]));
+            x.chain = p.then(() => { }, () => { });
+            const r2 = await p;
             this.reachFed[seat] = true;
             const t = r2.reply && r2.reply.type === 'dahai' ? findId(MJ, P.hand, r2.reply.pai, r2.reply.tsumogiri ? P.drawn : null) : null;
             if (t != null) return { type: 'discard', tile: t, riichi: true };

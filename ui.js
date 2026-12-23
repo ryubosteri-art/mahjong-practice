@@ -5,8 +5,17 @@
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const WIND = k => MJ.NAMES[k];
   const KAN = ['一', '二', '三', '四', '五', '六', '七', '八', '九'];
-  const TYPE_ICON = { human: '🙂', cpu: '🎲', cpu2: '🔥', claude: '✨', miai: '🧠', pxr: '⚡', epsilon: '🔷' };
-  const TYPE_LABEL = { human: 'あなた', cpu: 'CPU 標準', cpu2: 'CPU 強め', claude: 'Claude', miai: 'Miai', pxr: 'pxr', epsilon: 'Epsilon' };
+  const TYPE_ICON = { human: '🙂', cpu: '🎲', cpu2: '🔥', claude: '✨', miai: '🧠', miaiA: '🧠', miaiC: '🧠', pxr: '⚡', epsilon: '🔷' };
+  const TYPE_LABEL = { human: 'あなた', cpu: 'CPU 標準', cpu2: 'CPU 強め', claude: 'Claude', miai: 'MiaiB', miaiA: 'MiaiA', miaiC: 'MiaiC', pxr: 'pxr', epsilon: 'Epsilon' };
+  // Miai の打ち方 (同じ AI で、順位ごとのボーナスだけが違う)。'miai' は、選べるようになる前からの記録・設定と同じ B
+  const MIAI_BOT = { miaiA: 'A', miai: 'B', miaiC: 'C' }, MIAI_KEY = { A: 'miaiA', B: 'miai', C: 'miaiC' };
+  const isMiai = t => Object.prototype.hasOwnProperty.call(MIAI_BOT, t);
+  // 相手の名前。同じ相手が 2 人以上いるときだけ番号を付ける
+  function nameSeats(seats) {
+    const all = {}, cnt = {};
+    for (const p of seats) all[p.type] = (all[p.type] || 0) + 1;
+    for (const p of seats) if (p.type !== 'human') { cnt[p.type] = (cnt[p.type] || 0) + 1; p.name = TYPE_LABEL[p.type] + (all[p.type] > 1 ? '①②③'[cnt[p.type] - 1] : ''); }
+  }
 
   // ---------- Miai (Web Worker で推論) ----------
   const AI_CACHE = window.AIData ? AIData.CACHE : 'mj-ai-v1';
@@ -48,8 +57,8 @@
     },
     backend() {
       return {
-        session: async (seat, eastOnly, bot) => {
-          const w = this.ws[this.next++ % this.ws.length];
+        session: async (seat, eastOnly, bot, near) => {
+          const w = near ? near.w : this.ws[this.next++ % this.ws.length];
           const sid = (await this.call(w, { op: 'session', seat, eastOnly, bot, topK: 6 })).sid;
           return { w, sid };
         },
@@ -112,15 +121,15 @@
   const MIAI_T = [];
   function paceTarget(type) {
     const ms = waitOf(S.speedLv);
-    if (type !== 'miai' || S.speedLv >= 5 || MIAI_T.length < 4) return ms;
+    if (!isMiai(type) || S.speedLv >= 5 || MIAI_T.length < 4) return ms;
     const s = MIAI_T.slice().sort((a, b) => a - b), p75 = s[Math.floor(s.length * 0.75)];
     return Math.max(ms, Math.min(p75, 2500));
   }
   // Miai の推奨手を画面用にまとめる
-  function miaiView(r) {
+  function miaiView(r, bot) {
     if (!r || !r.top_k || !r.top_k.length) return null;
     const list = r.top_k.filter(c => c.prob >= 0.005).slice(0, 5).map(c => ({ label: MB.label(MJ, c), prob: c.prob, d: MB.discardOf(c), type: (c.mjai || {}).type }));
-    return list.length ? { list, best: list[0], src: 'Miai' } : null;
+    return list.length ? { list, best: list[0], src: 'Miai' + (bot || 'B') } : null;
   }
   // pxr の推奨手を画面用にまとめる
   function pxrView(r) {
@@ -983,10 +992,11 @@
       // (簡易エンジンの印が先に出て、あとから Miai の牌に移るのを防ぐ)
       const A = S.analysis;
       if (A.type === 'turn') { A.bestK = -1; A.bestId = null; }
-      $('#engine').insertAdjacentHTML('afterbegin', '<p class="muted miai-wait">Miai が考え中…</p>');
+      $('#engine').insertAdjacentHTML('afterbegin', '<p class="muted miai-wait">Miai' + S.miai.bots[S.me] + ' が考え中…' + (S.catchUp ? '（この局の流れを読み込んでいます）' : '') + '</p>');
+      S.catchUp = false;
       S.miai.ready(S.me).then(() => {
         if (S.analysis !== A || S.pending !== pd) return;
-        A.miai = miaiView(S.miai.advice(S.me));
+        A.miai = miaiView(S.miai.advice(S.me), S.miai.bots[S.me]);
         // 印は Miai の 1 位の牌。1 位が打牌でない(ツモ・カンなど)ときは印なし。Miai が使えなければ簡易エンジンの牌
         setBest(A);
         $('#engine').innerHTML = `<div class="eng-rec">${esc(localComment(A))}</div>` + engineHTML(A);
@@ -1123,7 +1133,7 @@
       }
     }
   };
-  const OPP_NAME = { miai: 'Miai', pxr: 'pxr', epsilon: 'Epsilon', cpu2: 'CPU 強め', cpu: 'CPU 標準', claude: 'Claude' };
+  const OPP_NAME = { miai: 'MiaiB', miaiA: 'MiaiA', miaiC: 'MiaiC', pxr: 'pxr', epsilon: 'Epsilon', cpu2: 'CPU 強め', cpu: 'CPU 標準', claude: 'Claude' };
   function oppLabel(opp) {
     const cnt = {};
     for (const t of opp) cnt[t] = (cnt[t] || 0) + 1;
@@ -1316,7 +1326,7 @@
     // 打牌のテンポをそろえる: 手番が来てから「目標時間」になるまで待つ(考えがそれより長ければ待たない)
     const t0 = performance.now();
     let r = null;
-    if (p.type === 'miai' && S.miai) {
+    if (isMiai(p.type) && S.miai) {
       r = await S.miai.decide(S.G, seat, req);
       if (req.type === 'turn') { MIAI_T.push(performance.now() - t0); if (MIAI_T.length > 24) MIAI_T.shift(); }
     }
@@ -1612,25 +1622,30 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     const sel = $('#assist2'); if (!sel) return;
     const three = (S.G ? S.G.n : S.players) === 3, miaiOK = !!(S.miai && S.miai.seats.includes(S.me));
     sel.querySelector('option[value="pxr"]').disabled = three;
-    sel.querySelector('option[value="miai"]').disabled = !miaiOK;
-    sel.value = S.assistPxr ? 'pxr' : S.assistEps ? 'epsilon' : S.assistMiai && miaiOK ? 'miai' : 'engine';
+    for (const k in MIAI_BOT) sel.querySelector(`option[value="${k}"]`).disabled = !miaiOK;
+    const cur = curAssist();
+    sel.value = isMiai(cur) && !miaiOK ? 'engine' : cur;
   }
+  const curAssist = () => S.assistPxr ? 'pxr' : S.assistEps ? 'epsilon' : S.assistMiai ? (S.miai && S.miai.bots[S.me] ? MIAI_KEY[S.miai.bots[S.me]] : 'miai') : 'engine';
+  const setAssist = v => { S.assistPxr = v === 'pxr'; S.assistEps = v === 'epsilon'; S.assistMiai = isMiai(v); };
   function switchAssist(v) {
-    S.prevAssist = S.assistPxr ? 'pxr' : S.assistEps ? 'epsilon' : S.assistMiai ? 'miai' : 'engine';
-    S.assistPxr = v === 'pxr'; S.assistEps = v === 'epsilon'; S.assistMiai = v === 'miai';
+    S.prevAssist = curAssist();
+    setAssist(v);
     if (S.pxr && v === 'pxr') S.pxr.broken = false;
     if (S.eps && v === 'epsilon') S.eps.broken = false;
+    // Miai の打ち方を変える (初めて選んだときは、この局の流れを読み直すので少し待つ)
+    if (isMiai(v) && S.miai && S.miai.seats.includes(S.me)) S.catchUp = S.miai.setBot(S.me, MIAI_BOT[v]) > 12;
     // 対局中の切り替えは、その対局だけ (対局設定の「推奨手」は変えない)
     if (S.pending && S.pending.seat === S.me) startAdvice();
   }
   // 切り替えた AI が使えなかったとき (読み込み失敗・端末のメモリ不足など): 元の AI に戻して、そのことを知らせる
-  function assistFailed(name) {
+  function assistFailed(name, key = name === 'pxr' ? 'pxr' : 'epsilon') {
     const miaiOK = !!(S.miai && S.miai.seats.includes(S.me));
-    let back = S.prevAssist && S.prevAssist !== (name === 'pxr' ? 'pxr' : 'epsilon') ? S.prevAssist : 'engine';
-    if (back === 'miai' && !miaiOK) back = 'engine';
-    S.assistPxr = back === 'pxr'; S.assistEps = back === 'epsilon'; S.assistMiai = back === 'miai';
+    let back = S.prevAssist && S.prevAssist !== key ? S.prevAssist : 'engine';
+    if (isMiai(back) && (!miaiOK || MIAI_BOT[back] !== S.miai.bots[S.me])) back = miaiOK ? MIAI_KEY[S.miai.bots[S.me]] : 'engine';
+    setAssist(back);
     syncAssist2();
-    S.assistNote = `${name} を読み込めなかったので、推奨手を${{ miai: 'Miai', pxr: 'pxr', epsilon: 'Epsilon', engine: '簡易エンジン' }[back]}に戻しました（通信が不安定だったり、端末のメモリが足りなかったりすると起きます）`;
+    S.assistNote = `${name} を読み込めなかったので、推奨手を${back === 'engine' ? '簡易エンジン' : TYPE_LABEL[back]}に戻しました（通信が不安定だったり、端末のメモリが足りなかったりすると起きます）`;
     addLog(S.assistNote, 'warn');
     if (S.pending && S.pending.seat === S.me) startAdvice();
   }
@@ -1641,21 +1656,20 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     S.freq = $('#freq').value; $('#freq2').value = S.freq; syncCoach(); S.tier = $('#tier').value; S.oppTier = $('#oppTier').value; S.rule = $('#rule').value; S.players = +$('#players').value === 3 ? 3 : 4; saveSettings();
     S.me = Math.floor(Math.random() * NPL);
     const seats = [];
-    let oi = 0, cnt = {};
+    let oi = 0;
     for (let s = 0; s < NPL; s++) {
       if (s === S.me) seats.push({ name: 'あなた', type: 'human' });
-      else {
-        const t = types[oi++]; cnt[t] = (cnt[t] || 0) + 1;
-        const base = TYPE_LABEL[t];
-        seats.push({ name: types.filter(x => x === t).length > 1 ? base + ' ' + 'ABC'[cnt[t] - 1] : base, type: t });
-      }
+      else seats.push({ name: '', type: types[oi++] });
     }
+    nameSeats(seats);
     // 推奨手: pxr は四人麻雀だけ (三人麻雀では Miai)
     S.assistPxr = $('#assist').value === 'pxr' && NPL === 4;
-    S.assistMiai = $('#assist').value === 'miai' || ($('#assist').value === 'pxr' && NPL === 3);
+    S.assistMiai = isMiai($('#assist').value) || ($('#assist').value === 'pxr' && NPL === 3);
     S.assistEps = $('#assist').value === 'epsilon';
     S.miai = null;
-    const miaiSeats = seats.map((p, s) => s).filter(s => seats[s].type === 'miai' || (s === S.me && S.assistMiai));
+    const miaiSeats = seats.map((p, s) => s).filter(s => isMiai(seats[s].type) || (s === S.me && S.assistMiai));
+    const miaiBots = {};
+    for (const s of miaiSeats) miaiBots[s] = MIAI_BOT[s === S.me ? $('#assist').value : seats[s].type] || 'B';
     if (miaiSeats.length) {
       const btn = $('#start'), label = btn.textContent;
       btn.disabled = true;
@@ -1665,7 +1679,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
           btn.textContent = 'Miai を読み込み中…';
           await MiaiWorker.load(miaiSeats.length, p => { btn.textContent = `Miai を読み込み中… ${Math.round(p * 100)}%`; }, NPL === 3 ? '3p' : '4p');
           await MiaiWorker.reset();
-          const t = new MB.MiaiTable(MJ, MiaiWorker.backend(), miaiSeats, { bot: 'B', onError: e => { console.warn(e); addLog('Miai でエラーが起きたので、この局は CPU 強めで代打ちします', 'warn'); } });
+          const t = new MB.MiaiTable(MJ, MiaiWorker.backend(), miaiSeats, { bots: miaiBots, onSwitchError: (s, bot, e) => { console.warn(e); if (S.miai === t && S.assistMiai) assistFailed('Miai' + bot, MIAI_KEY[bot]); }, onError: e => { console.warn(e); addLog('Miai でエラーが起きたので、この局は CPU 強めで代打ちします', 'warn'); } });
           await t.init(+$('#length').value === 1);
           S.miai = t;
           if (window.AIData) { const src = [...new Set(Object.values(AIData.from))]; S.aiFrom = src.map(x => ({ cache: '端末に保存済み', cdn: 'Cloudflare', site: 'GitHub' })[x]).join('・'); }
@@ -1673,7 +1687,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
         } catch (e) {
           console.error(e); MiaiWorker.hardReset();
           if (await loadFailChoice('Miai', e) === 'retry') continue;
-          seats.forEach(p => { if (p.type === 'miai') { p.type = 'cpu2'; p.name = p.name.replace('Miai', 'CPU 強め'); } });
+          seats.forEach(p => { if (isMiai(p.type)) p.type = 'cpu2'; }); nameSeats(seats);
           S.assistMiai = false;
           alertBox('Miai を読み込めなかったので、CPU 強めと簡易エンジンで始めました。');
           break;
@@ -1697,7 +1711,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
         } catch (e) {
           console.error(e);
           if (await loadFailChoice('pxr', e) === 'retry') continue;
-          seats.forEach(p => { if (p.type === 'pxr') { p.type = 'cpu2'; p.name = p.name.replace('pxr', 'CPU 強め'); } });
+          seats.forEach(p => { if (p.type === 'pxr') p.type = 'cpu2'; }); nameSeats(seats);
           S.assistPxr = false;
           alertBox('pxr を読み込めなかったので、' + (seats.some(p => p.name.includes('CPU 強め')) ? 'CPU 強めと' : '') + '簡易エンジンで始めました。');
           break;
@@ -1721,7 +1735,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
         } catch (e) {
           console.error(e);
           if (await loadFailChoice('Epsilon', e) === 'retry') continue;
-          seats.forEach(p => { if (p.type === 'epsilon') { p.type = 'cpu2'; p.name = p.name.replace('Epsilon', 'CPU 強め'); } });
+          seats.forEach(p => { if (p.type === 'epsilon') p.type = 'cpu2'; }); nameSeats(seats);
           S.assistEps = false;
           alertBox('Epsilon を読み込めなかったので、' + (seats.some(p => p.name.includes('CPU 強め')) ? 'CPU 強めと' : '') + '簡易エンジンで始めました。');
           break;
@@ -1843,7 +1857,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     // 読み込むデータ量の説明を、選んだ AI に合わせて出す
     const syncNote = () => {
       const three = $('#players').value === '3', opps = ['opp1', 'opp2'].concat(three ? [] : ['opp3']).map(id => $('#' + id).value), as = $('#assist').value;
-      const miai = opps.includes('miai') || as === 'miai' || (as === 'pxr' && three), pxr = !three && (opps.includes('pxr') || as === 'pxr');
+      const miai = opps.some(isMiai) || isMiai(as) || (as === 'pxr' && three), pxr = !three && (opps.includes('pxr') || as === 'pxr');
       const eps = opps.includes('epsilon') || as === 'epsilon';
       const parts = [miai && 'Miai 約55MB', pxr && 'pxr 約60MB', eps && (three ? 'Epsilon 約19MB' : 'Epsilon 約14MB')].filter(Boolean);
       $('#dl-note').textContent = parts.length ? `最初に AI のデータを読み込みます（${parts.join('・')}）。一度読み込むと端末に保存されるので、2回目からはすぐ始まります（ブラウザのデータを消したときや、空き容量が少ないときは読み込み直しになります）。モバイル回線のときはご注意ください。` : 'この設定では、追加のデータ読み込みはありません。';
