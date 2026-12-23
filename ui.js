@@ -149,10 +149,12 @@
   const advNum = (M, c, i) => M.diff ? (i === 0 ? '最善' : c.diff > -0.05 ? '差 ≒0' : '差 ' + c.diff.toFixed(1)) : Math.round(c.prob * 100) + '%';
   const advBar = (M, c) => M.diff ? Math.max(2, Math.round(100 * Math.exp(c.diff / 5))) : Math.max(2, Math.round(c.prob * 100));
 
+  // 理・鳴・和・切・北のボタン。雀魂と同じで、1局ごとに「理だけ ON」に戻す
+  const autoDefault = () => ({ sort: true, nocall: false, win: false, tsumogiri: false, kita: false });
   const S = {
     G: null, me: 0, pending: null, reveal: false, hint: true, tilt: true, sfx: true, tap2: false, lift: null,
     // 雀魂風の切り替え: 理牌・鳴きなし・自動和了・自動ツモ切り・自動北抜き
-    auto: { sort: true, nocall: false, win: false, tsumogiri: false, kita: false }, handOrder: null,
+    auto: autoDefault(), handOrder: null,
     freq: 'every', tier: 'quick', oppTier: 'quick',
     sample: null, sampleOK: false, adviceCtl: null, adviceKey: '',
     resultWait: null, convo: [], speedLv: 3, log: [], analysis: null, riichiMode: false, chiPick: false, kanPick: false
@@ -161,11 +163,11 @@
   // 中身を差し替えるときは AI_CACHE の名前の数字を上げる (古いものは自動で消す)
   try { if (window.caches) caches.keys().then(ks => ks.filter(k => k.startsWith('mj-ai-') && k !== AI_CACHE).forEach(k => caches.delete(k))).catch(() => { }); } catch (e) { }
   let S_setup0 = null;
-  try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); S_setup0 = sv.setup || null; if (sv.reveal) S.reveal = true; Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint, speedLv: sv.speedLv || S.speedLv, tilt: sv.tilt !== false, sfx: sv.sound !== false, tap2: !!sv.tap2, players: sv.players === 3 ? 3 : 4, auto: Object.assign({}, S.auto, sv.auto || {}, { tsumogiri: false }, sv.auto && sv.auto.nocall == null && sv.auto.call === false ? { nocall: true } : {}), rule: sv.rule === 'tenhou' ? 'tenhou' : 'majsoul' }); } catch (e) { }
+  try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); S_setup0 = sv.setup || null; if (sv.reveal) S.reveal = true; Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint, speedLv: sv.speedLv || S.speedLv, tilt: sv.tilt !== false, sfx: sv.sound !== false, tap2: !!sv.tap2, players: sv.players === 3 ? 3 : 4, rule: sv.rule === 'tenhou' ? 'tenhou' : 'majsoul' }); } catch (e) { }
   // 2タップで打牌: 指で操作する端末 (スマホ・タブレット) だけで選べる。PC はマウスを乗せると牌が上がり、1クリックで切る (雀魂の PC 版と同じ)
   const TOUCH = (() => { try { return matchMedia('(hover: none)').matches; } catch (e) { return false; } })();
   const tap2On = () => TOUCH && !!S.tap2;
-  const saveSettings = () => { try { localStorage.setItem('mj-settings', JSON.stringify({ freq: S.freq, tier: S.tier, hint: S.hint, speedLv: S.speedLv, tilt: S.tilt, sound: !!S.sfx, tap2: !!S.tap2, players: S.players, auto: S.auto, rule: S.rule, setup: S.setup || S_setup0, reveal: !!S.reveal })); } catch (e) { } };
+  const saveSettings = () => { try { localStorage.setItem('mj-settings', JSON.stringify({ freq: S.freq, tier: S.tier, hint: S.hint, speedLv: S.speedLv, tilt: S.tilt, sound: !!S.sfx, tap2: !!S.tap2, players: S.players, rule: S.rule, setup: S.setup || S_setup0, reveal: !!S.reveal })); } catch (e) { } };
 
   // ---------- 牌 ----------
   // 筒子・索子は SVG で絵柄を描く (viewBox 30x40)
@@ -544,7 +546,6 @@
   function bindHand() { }
   function toggleAuto(k) {
     S.auto[k] = !S.auto[k];
-    if (k !== 'tsumogiri') saveSettings();
     if (k === 'sort') S.handOrder = null;
     render();
     // 今まさに自分の判断待ちなら、切り替えた内容をすぐ反映する
@@ -1429,6 +1430,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     Stats.onEvent(G, type, d);
     if (type === 'handStart') {
       S.reserve = null; S.lift = null; S.handOrder = null;
+      S.auto = autoDefault(); // 連荘でも途中流局のあとでも、配り直すたびに戻す
       if (S.handsSeen++) $('#chat-log').innerHTML = ''; // 1局ごとにアドバイス欄をクリーンアップ(初回は開始メモを残す)
       S.log = []; addLog(`${G.roundName()} ${G.honba}本場 開始 ・ 親: ${G.players[G.dealer].name}`, 'head');
       if (S.aiFrom) { addLog('AI データの読み込み元: ' + S.aiFrom); S.aiFrom = null; }
