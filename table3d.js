@@ -263,21 +263,22 @@ function seatGroup(s, st) {
   return grp;
 }
 
-// 鳴き・カン・北抜きで手牌の列が長くなり、画面からはみ出すときだけ直す。
-// 左右の人: 手前の端が NEAR を超えたら、そこで止めて奥へ伸ばす。奥もいっぱいになったら、入るぶんだけ縮める。
-// 3回ポンしたくらいまでの長さなら何もしない (今までと同じ見た目)
-const NEAR = 8.7, SIDE = 8.9; // 列の中央からの距離。SIDE は対面の列が左右の人の列に重ならない幅
+// 鳴き・カン・北抜きで手牌の列が長くなっても、画面からはみ出さないようにする (鳴いていない人は何もしない)。
+// 左右の人: ①手前の端は、鳴く前 (13枚) の位置のまま、奥へだけ伸ばす ②奥がいっぱいになったら、手前へ NEAR まで伸ばす ③それでも入らなければ縮める
+const NEAR = 7.6, SIDE = 8.9; // 列の中央からの距離。SIDE は対面の列が左右の人の列に重ならない幅
 function fitRows(groups) {
   const far = groups.length === 3 ? 11 : 9.6; // 三麻は対面がいないので、奥まで使える
+  const near0 = 13 * (W + GAP) / 2;
   groups.forEach(([s, g]) => {
     const u = g.userData; u.k = 1; u.dx = 0;
-    if (s.r === 0) return;
-    // ツモった牌の有る無しで大きさが変わらないように、ツモ牌を除いた長さで決める
-    const half = u.half - (s.drawn ? (W + GAP + 0.4) / 2 : 0);
-    if (s.r === 2) u.k = Math.min(1, SIDE / half);
-    else if (half > NEAR) {
-      u.k = Math.min(1, (NEAR + far) / (half * 2));
-      u.dx = (Math.sin(g.rotation.y) > 0 ? 1 : -1) * (half * u.k - NEAR); // 奥の側へ
+    if (s.r === 0 || !s.melds.length) return;
+    // ツモった牌の有る無しで大きさが変わらないように、大きさはツモ牌を除いた長さで決める
+    const len = u.half * 2 - (s.drawn ? W + GAP + 0.4 : 0);
+    if (s.r === 2) u.k = Math.min(1, SIDE * 2 / len);
+    else {
+      u.k = Math.min(1, (NEAR + far) / len);
+      const near = Math.max(near0, Math.min(NEAR, len * u.k - far));
+      u.dx = (Math.sin(g.rotation.y) > 0 ? 1 : -1) * (u.half * u.k - near); // 奥の側へ
     }
     u.row.scale.setScalar(u.k); u.row.position.x = u.dx;
   });
