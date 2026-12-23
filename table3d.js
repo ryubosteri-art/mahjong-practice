@@ -259,30 +259,25 @@ function seatGroup(s, st) {
     mx -= 0.35;
   });
   grp.rotation.y = s.r * Math.PI / 2;
-  grp.userData.half = Math.max(total / 2, 3); grp.userData.row = row; grp.userData.edgeZ = edgeZ;
+  grp.userData.half = Math.max(total / 2, 3); grp.userData.row = row;
   return grp;
 }
 
-// 鳴き・カン・北抜きで手牌の列が長くなり、画面からはみ出すときだけ、その人の列を奥へずらし、足りないぶんだけ縮める。
-// 収まっていれば何もしない (鳴いていない人は必ず元のまま)
-const TAG_H = 38; // 左右の人は、列の手前に名前札を置くぶんも空ける
+// 鳴き・カン・北抜きで手牌の列が長くなり、画面からはみ出すときだけ直す。
+// 左右の人: 手前の端が NEAR を超えたら、そこで止めて奥へ伸ばす。奥もいっぱいになったら、入るぶんだけ縮める。
+// 3回ポンしたくらいまでの長さなら何もしない (今までと同じ見た目)
+const NEAR = 8.7, SIDE = 8.9; // 列の中央からの距離。SIDE は対面の列が左右の人の列に重ならない幅
 function fitRows(groups) {
-  const w = host.clientWidth, h = host.clientHeight || w, v = new THREE.Vector3(), far = groups.length === 3 ? 11 : 9.6;
+  const far = groups.length === 3 ? 11 : 9.6; // 三麻は対面がいないので、奥まで使える
   groups.forEach(([s, g]) => {
     const u = g.userData; u.k = 1; u.dx = 0;
-    if (s.r === 0 || !s.melds.length) return;
-    // ツモった牌があるときと無いときで大きさが変わらないように、いつもツモ牌があるものとして測る
-    const half = u.half + (s.drawn ? 0 : (W + GAP + 0.4) / 2);
-    if (s.r === 2) u.k = Math.min(1, 8.9 / half); // 対面: 左右の人の列に重ならない幅まで
-    else {
-      g.updateMatrixWorld(true);
-      const dir = Math.sin(g.rotation.y) > 0 ? 1 : -1; // 列の向きのうち、奥の側
-      const inside = (k, d) => [-0.75, 0.75].every(dz => {
-        v.set(dir * (d - half * k), 1.4 * k, u.edgeZ + dz * k).applyMatrix4(g.matrixWorld).project(camera);
-        const x = (v.x + 1) / 2 * w, y = (1 - v.y) / 2 * h;
-        return x >= 2 && x <= w - 2 && y <= h - TAG_H;
-      });
-      find: for (let k = 1; k > 0.5; k -= 0.01) for (let d = 0; d <= Math.max(0, far - half * k); d += 0.1) if (inside(k, d)) { u.k = k; u.dx = dir * d; break find; }
+    if (s.r === 0) return;
+    // ツモった牌の有る無しで大きさが変わらないように、ツモ牌を除いた長さで決める
+    const half = u.half - (s.drawn ? (W + GAP + 0.4) / 2 : 0);
+    if (s.r === 2) u.k = Math.min(1, SIDE / half);
+    else if (half > NEAR) {
+      u.k = Math.min(1, (NEAR + far) / (half * 2));
+      u.dx = (Math.sin(g.rotation.y) > 0 ? 1 : -1) * (half * u.k - NEAR); // 奥の側へ
     }
     u.row.scale.setScalar(u.k); u.row.position.x = u.dx;
   });
@@ -326,7 +321,7 @@ function fit() {
   camera.aspect = w / h;
   camera.position.set(0, 27, 15.5); camera.lookAt(0, 0, -0.9);
   camera.updateProjectionMatrix();
-  if (lastGroups) { fitRows(lastGroups); nameTags(lastGroups); }
+  if (lastGroups) nameTags(lastGroups);
   draw();
 }
 
