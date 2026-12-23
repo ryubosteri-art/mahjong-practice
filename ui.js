@@ -1654,7 +1654,8 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
   async function start() {
     const NPL = +$('#players').value === 3 ? 3 : 4;
     const types = ['opp1', 'opp2', 'opp3'].slice(0, NPL - 1).map(id => $('#' + id).value).map(t => NPL === 3 && t === 'pxr' ? 'miai' : t);
-    S.setup = { opp1: $('#opp1').value, opp2: $('#opp2').value, opp3: $('#opp3').value, assist: $('#assist').value, length: $('#length').value };
+    S.keepAi(NPL);
+    S.setup = { ai4: { ...S.ai[4] }, ai3: { ...S.ai[3] }, length: $('#length').value };
     S.freq = $('#freq').value; $('#freq2').value = S.freq; syncCoach(); S.tier = $('#tier').value; S.oppTier = $('#oppTier').value; S.rule = $('#rule').value; S.players = +$('#players').value === 3 ? 3 : 4; saveSettings();
     S.me = Math.floor(Math.random() * NPL);
     const seats = [];
@@ -1846,15 +1847,23 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     addEventListener('table3d-failed', () => { S.tilt = false; saveSettings(); $('#tilt').checked = false; document.body.classList.remove('tilt'); S.boardInner = null; if (S.G) render(); addLog('この端末では立体表示を使えないので、平面の卓に戻しました', 'warn'); });
     $('#speed').value = String(S.speedLv); $('#speed-lab').textContent = speedName(S.speedLv);
     $('#rule').value = S.rule || 'majsoul';
-    // 人数: 三麻では相手は 2 人、pxr は選べない
+    // 相手と推奨手の AI は、四麻用と三麻用を別々に覚える (S.ai[4] と S.ai[3])。三麻では相手は 2 人、pxr は選べない
+    const AI_IDS = ['opp1', 'opp2', 'opp3', 'assist'];
+    const has = (id, v) => v != null && !!$('#' + id).querySelector(`option[value="${v}"]`);
+    S.keepAi = n => { for (const id of AI_IDS) S.ai[n][id] = $('#' + id).value; };
+    S.ai = { 4: {}, 3: {} }; S.keepAi(4); S.keepAi(3);
+    // 前回の対局設定を戻す。分ける前の保存データ (1つだけ) は、四麻と三麻の両方に使う
+    if (S_setup0) for (const n of [4, 3]) { const sv = S_setup0['ai' + n] || S_setup0; for (const id of AI_IDS) if (has(id, sv[id])) S.ai[n][id] = n === 3 && sv[id] === 'pxr' ? 'miai' : sv[id]; }
+    if (S_setup0 && has('length', S_setup0.length)) $('#length').value = S_setup0.length;
+    let shown = 0; // 今、欄に出している方
     const syncPlayers = () => {
-      const three = $('#players').value === '3';
+      const three = $('#players').value === '3', n = three ? 3 : 4;
+      if (shown) S.keepAi(shown);
       $('#opp3row').hidden = three; $('#sanma-note').hidden = !three;
-      ['opp1', 'opp2'].forEach(id => { const sel = $('#' + id); for (const v of ['pxr']) { const o = sel.querySelector(`option[value="${v}"]`); if (!o) continue; o.disabled = three; if (three && sel.value === v) sel.value = 'miai'; } });
+      for (const id of AI_IDS) { const o = $('#' + id).querySelector('option[value="pxr"]'); if (o) o.disabled = three; $('#' + id).value = S.ai[n][id]; }
+      shown = n;
     };
     $('#players').value = String(S.players || 4);
-    // 前回の対局設定 (相手・推奨手・長さ) を戻す
-    if (S_setup0) for (const id of ['opp1', 'opp2', 'opp3', 'assist', 'length']) { const sel = $('#' + id), v = S_setup0[id]; if (sel && v != null && sel.querySelector(`option[value="${v}"]`)) sel.value = v; }
     $('#reveal').checked = !!S.reveal;
     // 読み込むデータ量の説明を、選んだ AI に合わせて出す
     const syncNote = () => {
