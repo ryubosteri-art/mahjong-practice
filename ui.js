@@ -1491,11 +1491,13 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     const board = document.querySelector('#table .board');
     if (!board) return;
     const G = S.G;
-    const names = seats.map(s => s === S.me ? 'あなた' : G.players[s].name).join('・');
     const el = document.createElement('div');
     el.className = 'callout ' + cls;
     el.setAttribute('role', 'status');
-    el.innerHTML = `<span class="cw">${word}</span><span class="cn">${esc(names)}</span>`;
+    // 宣言した人の側に寄せて出す (ダブロンは和了った人それぞれの側)。流局・流し満貫は真ん中 (長い文字は横に寄せるとはみ出す)
+    const nm = s => esc(s === S.me ? 'あなた' : G.players[s].name);
+    el.innerHTML = cls === 'draw' ? `<span class="cw">${word}</span><span class="cn">${seats.map(nm).join('・')}</span>`
+      : seats.map(s => `<div class="cg p${rel(s)}"><span class="cw">${word}</span><span class="cn">${nm(s)}</span></div>`).join('');
     board.appendChild(el);
     await sleep(1500);
     el.remove();
