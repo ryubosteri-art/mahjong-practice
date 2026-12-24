@@ -246,6 +246,18 @@
     img.dataset.retry = n;
     setTimeout(() => { if (img.isConnected) img.src = img.src.split('?')[0] + '?r=' + n; }, 500 * 2 ** Math.min(n, 5));
   }, true);
+  // 牌の絵柄を最初に全部読んでおく (回線が遅いと、初めて出た牌が読み終わるまで白く見えるため)。読んだ絵は持ち続けて、対局中は通信しない
+  const tilePics = [];
+  const preloadTiles = () => {
+    const names = Array.from({ length: 34 }, (_, k) => tileFile(k)).concat([4, 13, 22].map(k => tileFile(k, true)));
+    names.forEach((f, i) => {
+      let tries = 0;
+      const load = () => { const img = tilePics[i] = new Image(); img.onerror = () => { if (++tries <= 6) setTimeout(load, 500 * 2 ** Math.min(tries, 5)); }; img.src = `tiles/${f}.svg`; };
+      load();
+    });
+  };
+  // ページを開くのを遅らせないよう、操作できるようになってから読み始める
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', preloadTiles, { once: true }); else preloadTiles();
   const kindHTML = (k, cls = '') => tileHTML(k * 4 + 3, cls);
   const kindsText = ks => ks.map(k => MJ.NAMES[k]).join(' ');
 
