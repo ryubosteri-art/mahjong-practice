@@ -181,6 +181,8 @@ body.tap2 .t.can:hover:not(.up){transform:none}
 .act.rch{background:var(--accent);color:#fff}
 .act.rch.on{outline:3px solid var(--hint)}
 .act.skip{background:#d6ddd8;color:#22332a;border:0}
+/* 立直中のツモの「スキップ」だけは、押し間違えないように小さくして「ツモ」から離す */
+.act.skip[data-act="skip-tsumo"]{font-size:12px;padding:6px 10px;margin-left:14px}
 .actions .call-tile{flex-basis:100%}
 .act.ghost{background:transparent;color:var(--felt-ink);border:1px solid var(--felt-line)}
 .wait-note,.pick-lbl,.call-tile{font-size:13px;display:inline-flex;align-items:center;gap:4px}
@@ -453,7 +455,7 @@ body.tilt #table{background:#15382a;background-image:none}
           <circle cx="60" cy="104" r="9" class="m-dot"/><circle cx="60" cy="104" r="4" class="m-body"/>
         </svg>
       </div>
-      <div class="updated">最終更新 2026/12/24 13:02</div>
+      <div class="updated">最終更新 2026/12/24 14:31</div>
     </header>
     <section id="table" aria-label="卓">
       <div class="idle"><span data-idle="27"></span><span data-idle="28"></span><span data-idle="4" data-red="1"></span><span data-idle="13"></span><span data-idle="22"></span><span data-idle="33"></span><br>対局設定を選んで開始してください</div>
@@ -489,7 +491,7 @@ body.tilt #table{background:#15382a;background-image:none}
     ・<a href="https://github.com/nanomena/EpsilonJAX" target="_blank" rel="noopener">EpsilonJAX</a> (nanomena ほか、<a href="epsilon/LICENSE-GPL-3.0.txt">GPL-3.0</a>) を JavaScript に移植
     ・手の形の表は <a href="epsilon/LICENSE-ShantenNumber-LGPL-3.0.txt">ShantenNumber (LGPL-3.0)</a>・<a href="epsilon/LICENSE-Nyanten.md">Nyanten (MIT)</a> 由来 (<a href="epsilon/NOTICE-EpsilonJAX.txt">NOTICE</a>)
     <br>立体表示: <a href="https://threejs.org/" target="_blank" rel="noopener">three.js</a> (<a href="vendor/three/LICENSE">MIT</a>)
-    <div class="updated foot">最終更新 2026/12/24 13:02</div>
+    <div class="updated foot">最終更新 2026/12/24 14:31</div>
   </footer>
 </div>
 
@@ -528,15 +530,15 @@ body.tilt #table{background:#15382a;background-image:none}
     <div class="st-actions setup-foot"><button type="button" class="stats-btn" id="setup-stats">📊 成績を見る</button><button class="primary" id="start">対局開始</button></div>
   </div>
 </div>
-<script src="i18n.js?v=f3ad2596"></script>
-<script>window.APP_VER="f3ad2596"</script>
-<script src="engine.js?v=f3ad2596"></script>
-<script src="miai-bridge.js?v=f3ad2596"></script>
-<script src="epsilon/bridge.js?v=f3ad2596"></script>
-<script src="pxr-bridge.js?v=f3ad2596"></script>
-<script src="aidata.js?v=f3ad2596"></script>
-<script src="paifu.js?v=f3ad2596"></script>
-<script src="ui.js?v=f3ad2596"></script>
+<script src="i18n.js?v=b6bbd474"></script>
+<script>window.APP_VER="b6bbd474"</script>
+<script src="engine.js?v=b6bbd474"></script>
+<script src="miai-bridge.js?v=b6bbd474"></script>
+<script src="epsilon/bridge.js?v=b6bbd474"></script>
+<script src="pxr-bridge.js?v=b6bbd474"></script>
+<script src="aidata.js?v=b6bbd474"></script>
+<script src="paifu.js?v=b6bbd474"></script>
+<script src="ui.js?v=b6bbd474"></script>
 <!-- Cloudflare Web Analytics (訪問者数。Cookie なし・個人は追跡しない) --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "99e6adf21cb54c878803f9795e4f27e1"}'></script><!-- End Cloudflare Web Analytics -->
 </body>
 </html>
