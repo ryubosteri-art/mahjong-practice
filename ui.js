@@ -1126,15 +1126,17 @@
     onEvent(G, type, d) {
       const c = this.cur; if (!c) return;
       const me = S.me;
-      if (type === 'handStart') { c.hands++; this.hand = { riichi: false, furo: false }; this.put(); return; }
+      // 局数・立直・副露は、局が終わったときに数える (途中でやめた局は数えない)
+      if (type === 'handStart') { this.hand = { riichi: false, furo: false }; return; }
       if (type === 'gameover') {
         c.done = true; c.rank = d.ranking.indexOf(me) + 1; c.score = G.players[me].score;
         this.put(); return;
       }
       const H = this.hand; if (!H) return;
-      if (type === 'riichi' && d.seat === me && !H.riichi) { H.riichi = true; c.riichi++; }
-      if (type === 'call' && d.seat === me && !H.furo) { H.furo = true; c.furo++; }
+      if (type === 'riichi' && d.seat === me) H.riichi = true;
+      if (type === 'call' && d.seat === me) H.furo = true;
       if (type === 'result') {
+        c.hands++; if (H.riichi) c.riichi++; if (H.furo) c.furo++;
         const val = (w, tsumo) => {
           const isD = w.seat === G.dealer;
           if (!tsumo) return MJ.payOf(w.result.base, isD, false).ron;
