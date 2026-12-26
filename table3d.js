@@ -52,7 +52,7 @@ const retryFaces = () => { for (const f of [...faceFail.values()]) f(); };
 addEventListener('online', retryFaces);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) retryFaces(); });
 // ---- ドラのキラキラ ----
-let doraSet = new Set(), sparkles = [], anim = 0, rimMat = null;
+let doraSet = new Set(), sparkles = [], anim = 0, rimMat = null, winId = null, winGeo = null, winMat = null;
 const doraMat = new Map();
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let starTex = null;
@@ -119,7 +119,15 @@ function tile(id, opt = {}) {
       g.add(s); sparkles.push(s);
     }
   }
-  if (opt.mark) {
+  if (id >= 0 && id === winId) {
+    // 和了牌 (「卓を見る」のとき): 牌の表の上に赤い枠
+    if (!winGeo) {
+      const box = (P, w, l) => { P.moveTo(-w, -l); P.lineTo(w, -l); P.lineTo(w, l); P.lineTo(-w, l); P.closePath(); return P; };
+      const sh = box(new THREE.Shape(), W / 2 + 0.1, L / 2 + 0.1); sh.holes.push(box(new THREE.Path(), W / 2 - 0.06, L / 2 - 0.06));
+      winGeo = new THREE.ShapeGeometry(sh); winMat = new THREE.MeshBasicMaterial({ color: 0xd6281c });
+    }
+    const f = new THREE.Mesh(winGeo, winMat); f.rotation.x = -Math.PI / 2; f.position.y = T + 0.02; g.add(f);
+  } else if (opt.mark) {
     const ring = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.24, L + 0.24), new THREE.MeshBasicMaterial({ color: 0xf2c14e }));
     ring.rotation.x = -Math.PI / 2; ring.position.y = 0.01; g.add(ring);
   }
@@ -349,7 +357,7 @@ export const Table3D = {
   update(st) {
     if (!ready || !host) { pending = st; return; }
     clear(root);
-    doraSet = new Set(st.doraKinds || []); sparkles = [];
+    doraSet = new Set(st.doraKinds || []); sparkles = []; winId = st.win == null ? null : st.win;
     const groups = st.seats.map(s => { const g = seatGroup(s, st); root.add(g); return [s, g]; });
     // ドラ表示牌 (中央の箱の上、大きめに)
     const n = st.dora.length, sc = 0.85, step = W * sc + 0.08;

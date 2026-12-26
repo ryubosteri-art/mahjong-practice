@@ -235,6 +235,7 @@
     const k = id >> 2, red = MJ.isRed(id);
     const suit = k < 27 ? ' s-' + 'mps'[Math.floor(k / 9)] : ' hon h' + k;
     const dora = S.doraNow && (red || S.doraNow.has(k)) && !/\bmini\b|\bsm\b/.test(cls) ? ' dora' : '';
+    if (id === S.winTile && !/\bwint\b/.test(cls)) cls += ' wint'; // 「卓を見る」のとき、卓の上の和了牌にも赤い枠
     return `<span class="t fi${suit}${red ? ' red' : ''}${dora} ${cls}" ${attrs} title="${MJ.tileName(id)}"><img class="fimg" src="tiles/${tileFile(k, red)}.svg" alt="${MJ.tileName(id)}" draggable="false"></span>`;
   }
   window.__tileHTML = tileHTML;
@@ -342,7 +343,7 @@
       seats.push({ r, wind: WIND(G.seatWind(s)), name: p.name, icon: TYPE_ICON[p.type] || '', type: p.type, score: p.score, turn: h.turn === s, riichi: !!P.riichi, river: riv, hand, drawn, pull, melds: r === 0 ? [] : melds, show: handOpen(s) });
     }
     const dora = []; for (let i = 0; i < h.doraCount; i++) dora.push(h.doraInds[i]);
-    return { round: G.roundName(), honba: G.honba, kyotaku: G.kyotaku, wall: h.wall.length, dora, doraKinds: doraKinds(), seats };
+    return { round: G.roundName(), honba: G.honba, kyotaku: G.kyotaku, wall: h.wall.length, dora, doraKinds: doraKinds(), seats, win: S.winTile ?? null };
   }
   // 効果音: 打牌は合成した「パチッ」を 3 種類 (毎回少しずつ違う音に)、立直は「シュッ＋強打」、和了は「手牌を倒すパタパタ」。iPhone は画面を触ったときに音を許可する決まりがあるので、そのときに準備する
   const Sfx = {
@@ -1569,13 +1570,13 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     } else { head = '途中流局'; body = `<p>${d.reason}</p>`; }
     const tbl = G.seats().map(s => `<tr class="${s === S.me ? 'me' : ''}"><td>${WIND(G.seatWind(s))}</td><td>${esc(G.players[s].name)}</td><td class="num">${d.before[s].toLocaleString()}</td><td class="num ${d.deltas[s] > 0 ? 'up' : d.deltas[s] < 0 ? 'down' : ''}">${d.deltas[s] > 0 ? '+' : ''}${d.deltas[s] ? d.deltas[s].toLocaleString() : '±0'}</td><td class="num"><b>${G.players[s].score.toLocaleString()}</b></td></tr>`).join('');
     ov.innerHTML = `<div class="dlg"><h2>${head}</h2>${body}<table class="scores">${tbl}</table><div class="res-btns"><button type="button" class="stats-btn" id="res-min">卓を見る</button><button class="primary" id="next">次へ</button></div></div>` + resultBar(d, head);
-    S.laid = null; ov.className = 'ov'; ov.hidden = false;
+    S.laid = S.winTile = null; ov.className = 'ov'; ov.hidden = false;
     addLog(`結果: ${head}`, 'head');
     postEvent(resultSummary(d, head));
     // 「卓を見る」: 結果の窓を画面の下に細くたたみ、全員の河と和了形を見比べられるようにする
     $('#res-min').onclick = () => {
       ov.classList.add('mini');
-      S.laid = d.kind === 'draw' ? d.tenpai : (d.winners || []).map(w => w.seat); if (S.laid.length) render();
+      S.laid = d.kind === 'draw' ? d.tenpai : (d.winners || []).map(w => w.seat); S.winTile = d.winners && d.winners[0] ? d.winners[0].tile : null; if (S.laid.length) render();
       const t = $('#table').getBoundingClientRect(), bar = ov.querySelector('.res-bar'), room = document.documentElement.clientWidth - t.right - 28;
       // 横に広い画面では、卓の右の空いている所に置く (自分の手牌に重ならないように)
       const side = room >= 330;
@@ -1584,7 +1585,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
       $('#res-back').focus({ preventScroll: true });
     };
     $('#res-back').onclick = () => { ov.className = 'ov'; $('#next').focus(); };
-    return new Promise(res => { $('#next').onclick = $('#next2').onclick = () => { ov.hidden = true; ov.className = 'ov'; S.laid = null; res(); }; $('#next').focus(); });
+    return new Promise(res => { $('#next').onclick = $('#next2').onclick = () => { ov.hidden = true; ov.className = 'ov'; if (S.laid) { S.laid = S.winTile = null; render(); } res(); }; $('#next').focus(); });
   }
   // たたんだときの帯: 和了した人 (流局なら聴牌していた人) の手牌とボタンだけ
   function resultBar(d, head) {
@@ -1814,7 +1815,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
   function quitGame() {
     const G = S.G; if (!G || G.over || G.quit) { $('#setup').hidden = false; return; }
     if (!confirm('今の対局をやめて、対局設定に戻りますか？')) return;
-    G.quit = true; S.laid = null; stopCoach();
+    G.quit = true; S.laid = S.winTile = null; stopCoach();
     const pd = S.pending; if (pd) { S.pending = null; S.riichiMode = false; S.chiPick = false; S.kanPick = false; pd.resolve({ type: 'pass' }); }
     $('#result').hidden = true; $('#quit-btn').hidden = true;
     $('#setup').hidden = false;
