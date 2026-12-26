@@ -1567,7 +1567,11 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
       head = d.nagashi && d.nagashi.length ? '流し満貫' : '流局';
       body = (d.nagashi && d.nagashi.length ? `<p>流し満貫: ${d.nagashi.map(s => esc(G.players[s].name)).join('、')}</p>` : '') + `<p>${d.tenpai.length ? '聴牌: ' + d.tenpai.map(s => esc(G.players[s].name)).join('、') : '全員ノーテン'}</p>` +
         d.tenpai.map(s => `<div class="res-hand small"><span class="muted">${esc(G.players[s].name)}</span> ${d.hands[s].map(id => tileHTML(id, 'sm')).join('')}</div>`).join('');
-    } else { head = '途中流局'; body = `<p>${d.reason}</p>`; }
+    } else {
+      head = '途中流局';
+      // 九種九牌は、宣言した人の名前と手牌も出す
+      body = `<p>${d.reason}</p>` + (d.seat != null ? `<div class="res-hand small"><span class="muted">${esc(G.players[d.seat].name)}</span> ${MJ.sortIds(G.h.P[d.seat].hand).map(id => tileHTML(id, 'sm')).join('')}</div>` : '');
+    }
     const tbl = G.seats().map(s => `<tr class="${s === S.me ? 'me' : ''}"><td>${WIND(G.seatWind(s))}</td><td>${esc(G.players[s].name)}</td><td class="num">${d.before[s].toLocaleString()}</td><td class="num ${d.deltas[s] > 0 ? 'up' : d.deltas[s] < 0 ? 'down' : ''}">${d.deltas[s] > 0 ? '+' : ''}${d.deltas[s] ? d.deltas[s].toLocaleString() : '±0'}</td><td class="num"><b>${G.players[s].score.toLocaleString()}</b></td></tr>`).join('');
     ov.innerHTML = `<div class="dlg"><h2>${head}</h2>${body}<table class="scores">${tbl}</table><div class="res-btns"><button type="button" class="stats-btn" id="res-min">卓を見る</button><button class="primary" id="next">次へ</button></div></div>` + resultBar(d, head);
     S.laid = S.winTile = null; ov.className = 'ov'; ov.hidden = false;
@@ -1576,7 +1580,8 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     // 「卓を見る」: 結果の窓を画面の下に細くたたみ、全員の河と和了形を見比べられるようにする
     $('#res-min').onclick = () => {
       ov.classList.add('mini');
-      S.laid = d.kind === 'draw' ? d.tenpai : (d.winners || []).map(w => w.seat); S.winTile = d.winners && d.winners[0] ? d.winners[0].tile : null; if (S.laid.length) render();
+      // 手牌を倒す人: 和了した人 / 流局は聴牌していた人 / 九種九牌は宣言した人 / 四家立直は全員
+      S.laid = d.kind === 'draw' ? d.tenpai : d.kind === 'abort' ? (d.seat != null ? [d.seat] : d.reason === '四家立直' ? G.seats() : []) : d.winners.map(w => w.seat); S.winTile = d.winners && d.winners[0] ? d.winners[0].tile : null; if (S.laid.length) render();
       const t = $('#table').getBoundingClientRect(), bar = ov.querySelector('.res-bar'), room = document.documentElement.clientWidth - t.right - 28;
       // 横に広い画面では、卓の右の空いている所に置く (自分の手牌に重ならないように)
       const side = room >= 330;
@@ -1593,6 +1598,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     let rows = '';
     if (d.kind === 'tsumo' || d.kind === 'ron') rows = d.winners.map(w => row(w.seat, MJ.sortIds(w.hand.filter(id => id !== w.tile)).map(id => tileHTML(id)).join('') + `<span class="gap"></span>${tileHTML(w.tile, 'wint')}` + (w.melds.length ? '<span class="gap"></span>' + w.melds.map(m => meldHTML(m, w.seat)).join('') : ''))).join('');
     else if (d.kind === 'draw') rows = d.tenpai.map(s => row(s, d.hands[s].map(id => tileHTML(id)).join(''))).join('') || '<p class="muted">全員ノーテン</p>';
+    else rows = `<p>${d.reason}</p>` + (d.seat != null ? row(d.seat, MJ.sortIds(G.h.P[d.seat].hand).map(id => tileHTML(id)).join('')) : '');
     return `<div class="res-bar"><div class="rb-hands">${rows}</div><div class="res-btns"><b class="rb-head">${head}</b><button type="button" class="stats-btn" id="res-back">結果に戻る</button><button class="primary" id="next2">次へ</button></div></div>`;
   }
   function resultSummary(d, head) {

@@ -384,7 +384,7 @@ const MJ = (function () {
         let resp = await this.agent(cur, { type: 'turn', opts });
         resp = this.validateTurn(opts, resp);
         if (resp.type === 'tsumo') return await this.win([{ seat: cur, tile: drawn, result: opts.tsumo }], true, cur);
-        if (resp.type === 'kyuushu') return await this.abortive('九種九牌');
+        if (resp.type === 'kyuushu') return await this.abortive('九種九牌', cur);
         if (resp.type === 'kita') {
           // 北抜き: 北を横に置いて抜きドラにし、嶺上牌を引く。鳴きと同じく一発・ダブル立直・地和・九種九牌は消える
           const id = tilesOf(P.hand, 30)[0];
@@ -684,9 +684,9 @@ const MJ = (function () {
       await this.emit('result', { kind: 'draw', tenpai: ten, nagashi, deltas, before, hands: h.P.map(P => P.hand.slice()) });
       return { type: 'draw', dealerTenpai: ten.includes(this.dealer) };
     }
-    async abortive(reason) {
+    async abortive(reason, seat = null) {
       const before = this.players.map(p => p.score);
-      await this.emit('result', { kind: 'abort', reason, deltas: this.seats().map(() => 0), before });
+      await this.emit('result', { kind: 'abort', reason, seat, deltas: this.seats().map(() => 0), before });
       return { type: 'abort' };
     }
   }
