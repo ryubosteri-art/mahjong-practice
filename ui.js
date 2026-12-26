@@ -1566,11 +1566,30 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
         d.tenpai.map(s => `<div class="res-hand small"><span class="muted">${esc(G.players[s].name)}</span> ${d.hands[s].map(id => tileHTML(id, 'sm')).join('')}</div>`).join('');
     } else { head = '途中流局'; body = `<p>${d.reason}</p>`; }
     const tbl = G.seats().map(s => `<tr class="${s === S.me ? 'me' : ''}"><td>${WIND(G.seatWind(s))}</td><td>${esc(G.players[s].name)}</td><td class="num">${d.before[s].toLocaleString()}</td><td class="num ${d.deltas[s] > 0 ? 'up' : d.deltas[s] < 0 ? 'down' : ''}">${d.deltas[s] > 0 ? '+' : ''}${d.deltas[s] ? d.deltas[s].toLocaleString() : '±0'}</td><td class="num"><b>${G.players[s].score.toLocaleString()}</b></td></tr>`).join('');
-    ov.innerHTML = `<div class="dlg"><h2>${head}</h2>${body}<table class="scores">${tbl}</table><button class="primary" id="next">次へ</button></div>`;
-    ov.hidden = false;
+    ov.innerHTML = `<div class="dlg"><h2>${head}</h2>${body}<table class="scores">${tbl}</table><div class="res-btns"><button type="button" class="stats-btn" id="res-min">卓を見る</button><button class="primary" id="next">次へ</button></div></div>` + resultBar(d, head);
+    ov.className = 'ov'; ov.hidden = false;
     addLog(`結果: ${head}`, 'head');
     postEvent(resultSummary(d, head));
-    return new Promise(res => { $('#next').onclick = () => { ov.hidden = true; res(); }; $('#next').focus(); });
+    // 「卓を見る」: 結果の窓を画面の下に細くたたみ、全員の河と和了形を見比べられるようにする
+    $('#res-min').onclick = () => {
+      ov.classList.add('mini');
+      const t = $('#table').getBoundingClientRect(), bar = ov.querySelector('.res-bar'), room = document.documentElement.clientWidth - t.right - 28;
+      // 横に広い画面では、卓の右の空いている所に置く (自分の手牌に重ならないように)
+      const side = room >= 330;
+      ov.classList.toggle('side', side); bar.style.width = side ? Math.min(560, room) + 'px' : '';
+      if (t.top < 0 || (!side && t.bottom > bar.getBoundingClientRect().top)) scrollBy({ top: t.top - 8 });
+      $('#res-back').focus({ preventScroll: true });
+    };
+    $('#res-back').onclick = () => { ov.className = 'ov'; $('#next').focus(); };
+    return new Promise(res => { $('#next').onclick = $('#next2').onclick = () => { ov.hidden = true; ov.className = 'ov'; res(); }; $('#next').focus(); });
+  }
+  // たたんだときの帯: 和了した人 (流局なら聴牌していた人) の手牌とボタンだけ
+  function resultBar(d, head) {
+    const G = S.G, row = (s, tiles) => `<div class="rb-row"><b>${esc(G.players[s].name)}</b><div class="res-hand">${tiles}</div></div>`;
+    let rows = '';
+    if (d.kind === 'tsumo' || d.kind === 'ron') rows = d.winners.map(w => row(w.seat, MJ.sortIds(w.hand.filter(id => id !== w.tile)).map(id => tileHTML(id)).join('') + `<span class="gap"></span>${tileHTML(w.tile, 'wint')}` + (w.melds.length ? '<span class="gap"></span>' + w.melds.map(m => meldHTML(m, w.seat)).join('') : ''))).join('');
+    else if (d.kind === 'draw') rows = d.tenpai.map(s => row(s, d.hands[s].map(id => tileHTML(id)).join(''))).join('') || '<p class="muted">全員ノーテン</p>';
+    return `<div class="res-bar"><div class="rb-hands">${rows}</div><div class="res-btns"><b class="rb-head">${head}</b><button type="button" class="stats-btn" id="res-back">結果に戻る</button><button class="primary" id="next2">次へ</button></div></div>`;
   }
   function resultSummary(d, head) {
     const G = S.G, who = s => s === S.me ? 'あなた' : `${RELNAME[rel(s)]}(${G.players[s].name})`;
@@ -1598,7 +1617,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     $('#go-stats').onclick = () => openStats(true);
     const pfId = S.recInfo && S.recInfo.id;
     if (pfId && PaifuStore.get(pfId)) $('#go-paifu').onclick = () => showPaifu(pfId); else $('#go-paifu').hidden = true;
-    ov.hidden = false;
+    ov.className = 'ov'; ov.hidden = false;
     $('#again').onclick = () => { ov.hidden = true; $('#setup').hidden = false; };
   }
 
