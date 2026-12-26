@@ -540,9 +540,10 @@
       if (o.riichi.length) b.push(`<button class="act rch ${S.riichiMode ? 'on' : ''}" data-act="riichi">${S.riichiMode ? '立直: 切る牌を選択' : '立直'}</button>`);
       if (o.ankan.length || o.kakan.length) b.push('<button class="act" data-act="kan">カン</button>');
       if (o.kyuushu) b.push('<button class="act" data-act="kyuushu">九種九牌</button>');
-      if (o.kita) b.push(`<button class="act" data-act="kita">${kindHTML(30, 'sm')} 北抜き</button>`);
+      if (o.kita) b.push(`<button class="act" data-act="kita"><span class="kita-pic">${kindHTML(30, 'sm')} </span>北抜き</button>`);
       // 立直中のツモは「スキップ」で見逃せる (立直中はツモ切りしかできないので、そのまま切る)
-      if (o.tsumo && S.G.h.P[S.me].riichi && o.discards.includes(o.drawn)) b.push('<button class="act skip" data-act="skip-tsumo">スキップ</button>');
+      // カン・北抜きだけのときは普通の大きさ。和了を逃すツモのときは、押し間違えないように小さい方
+      if ((o.tsumo || o.ankan.length || o.kita) && S.G.h.P[S.me].riichi && o.discards.includes(o.drawn)) b.push(`<button class="act skip" data-act="skip-${o.tsumo ? 'tsumo' : 'turn'}">スキップ</button>`);
       if (!b.length) b.push('<span class="wait-note">切る牌を選んでください</span>');
       return b.join('');
     }
@@ -624,6 +625,7 @@
     const o = pd.req.opts;
     if (a === 'tsumo') return resolve({ type: 'tsumo' });
     // 出た直後の 0.5 秒は効かせない (ポンなどの「スキップ」を続けて押した勢いで、和了を逃さないように)
+    if (a === 'skip-turn') return resolve({ type: 'discard', tile: o.drawn });
     if (a === 'skip-tsumo') return performance.now() - pd.at < 500 ? undefined : resolve({ type: 'discard', tile: o.drawn });
     if (a === 'kyuushu') return resolve({ type: 'kyuushu' });
     if (a === 'kita') return resolve({ type: 'kita' });
