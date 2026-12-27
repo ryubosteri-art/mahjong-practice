@@ -20,19 +20,28 @@ let geoBody, geoBack, matIvory, matBack, matGone, panelTex, panelMesh;
 
 function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 
+// 3D に貼る絵 (キャンバス)。描き方も覚えておき、3D の描画が一度止まって復帰したときに描き直せるようにする。
+// タブレットなどで別のアプリに行って戻ると、3D が一度止まり、キャンバスの中身も消えることがある (そのままだと卓や牌が真っ黒になる)
+const canvasTexs = [];
+function canvasTex(w, h, paint) {
+  const fresh = () => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; return cv; };
+  const tex = new THREE.CanvasTexture(fresh()); tex.colorSpace = THREE.SRGBColorSpace;
+  canvasTexs.push(() => { tex.image = fresh(); paint(tex.image.getContext('2d')); tex.needsUpdate = true; });
+  paint(tex.image.getContext('2d'));
+  return tex;
+}
+function repaintAll() { canvasTexs.forEach(f => f()); renderer.shadowMap.needsUpdate = true; draw(); }
+
 // 牌の表の絵柄 (種類ごとに 1 枚)
 function loadFace(name) {
   if (faceTex.has(name)) return faceTex.get(name);
-  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 348;
-  const g = cv.getContext('2d');
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-  const paint = img => {
+  let face = null; // 読み込めた絵柄
+  const paintFace = g => {
     g.fillStyle = '#fbf8ef'; g.fillRect(0, 0, 256, 348);
-    if (img) g.drawImage(img, 256 * 0.07, 348 * 0.06, 256 * 0.86, 348 * 0.88);
-    tex.needsUpdate = true; draw();
+    if (face) g.drawImage(face, 256 * 0.07, 348 * 0.06, 256 * 0.86, 348 * 0.88);
   };
-  paint(null);
+  const tex = canvasTex(256, 348, paintFace); tex.anisotropy = 4;
+  const paint = img => { face = img; paintFace(tex.image.getContext('2d')); tex.needsUpdate = true; draw(); };
   // 絵柄の読み込みに失敗したら (通信が一瞬切れた・端末が重いなど)、少し待って読み直す。
   // 読み直さないと、その種類の牌はずっと白いままになる
   let tries = 0;
@@ -58,12 +67,12 @@ const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let starTex = null;
 function star() {
   if (!starTex) {
-    const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d');
-    const grd = g.createRadialGradient(32, 32, 0, 32, 32, 30); grd.addColorStop(0, 'rgba(255,255,240,1)'); grd.addColorStop(0.25, 'rgba(255,230,150,.9)'); grd.addColorStop(1, 'rgba(255,200,60,0)');
-    g.fillStyle = grd; g.beginPath();
-    for (let i = 0; i < 8; i++) { const r = i % 2 ? 6 : 31, a = i * Math.PI / 4; g.lineTo(32 + r * Math.cos(a), 32 + r * Math.sin(a)); }
-    g.closePath(); g.fill();
-    starTex = new THREE.CanvasTexture(cv); starTex.colorSpace = THREE.SRGBColorSpace;
+    starTex = canvasTex(64, 64, g => {
+      const grd = g.createRadialGradient(32, 32, 0, 32, 32, 30); grd.addColorStop(0, 'rgba(255,255,240,1)'); grd.addColorStop(0.25, 'rgba(255,230,150,.9)'); grd.addColorStop(1, 'rgba(255,200,60,0)');
+      g.fillStyle = grd; g.beginPath();
+      for (let i = 0; i < 8; i++) { const r = i % 2 ? 6 : 31, a = i * Math.PI / 4; g.lineTo(32 + r * Math.cos(a), 32 + r * Math.sin(a)); }
+      g.closePath(); g.fill();
+    });
   }
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   return s;
@@ -144,8 +153,7 @@ function standing(id, show) {
 }
 
 function centerPanel() {
-  const cv = document.createElement('canvas'); cv.width = cv.height = 512;
-  panelTex = new THREE.CanvasTexture(cv); panelTex.colorSpace = THREE.SRGBColorSpace; panelTex.anisotropy = 4;
+  panelTex = canvasTex(512, 512, g => { if (panelSt) drawPanel(g, panelSt); }); panelTex.anisotropy = 4;
   const mats = [new THREE.MeshStandardMaterial({ color: 0x1e2622 }), new THREE.MeshStandardMaterial({ color: 0x1e2622 }),
     new THREE.MeshStandardMaterial({ map: panelTex, roughness: 0.6 }), new THREE.MeshStandardMaterial({ color: 0x1e2622 }),
     new THREE.MeshStandardMaterial({ color: 0x1e2622 }), new THREE.MeshStandardMaterial({ color: 0x1e2622 })];
@@ -153,8 +161,10 @@ function centerPanel() {
   panelMesh.position.y = 0.25; panelMesh.receiveShadow = true;
   return panelMesh;
 }
-function paintPanel(st) {
-  const g = panelTex.image.getContext('2d'), S = 512;
+let panelSt = null; // 最後に描いた中央の箱の中身
+function paintPanel(st) { panelSt = st; drawPanel(panelTex.image.getContext('2d'), st); panelTex.needsUpdate = true; }
+function drawPanel(g, st) {
+  const S = 512;
   g.clearRect(0, 0, S, S);
   const grd = g.createLinearGradient(0, 0, 0, S); grd.addColorStop(0, '#2b3530'); grd.addColorStop(1, '#171d1a');
   g.fillStyle = grd; roundRect(g, 0, 0, S, S, 28); g.fill();
@@ -174,7 +184,6 @@ function paintPanel(st) {
     g.fillStyle = s.turn ? '#2b2410' : '#ffffff'; g.font = '700 34px sans-serif'; g.fillText(s.score.toLocaleString(), 30, y + 2);
     g.restore();
   });
-  panelTex.needsUpdate = true;
 }
 
 function init() {
@@ -182,6 +191,7 @@ function init() {
   renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.domElement.addEventListener('webglcontextrestored', repaintAll);
   scene = new THREE.Scene(); scene.background = new THREE.Color(0x15382a);
   camera = new THREE.PerspectiveCamera(44, 1, 1, 200);
   scene.add(new THREE.HemisphereLight(0xe8f0ff, 0x203050, 1.25));
@@ -191,11 +201,11 @@ function init() {
   sun.shadow.radius = 4; sun.shadow.bias = -0.0005;
   scene.add(sun);
   // 卓のフェルト (中心が少し明るい)
-  const cv = document.createElement('canvas'); cv.width = cv.height = 512;
-  const g = cv.getContext('2d'), grd = g.createRadialGradient(256, 256, 40, 256, 256, 360);
-  grd.addColorStop(0, '#3d8a5c'); grd.addColorStop(1, '#1f5338'); g.fillStyle = grd; g.fillRect(0, 0, 512, 512);
-  g.strokeStyle = 'rgba(255,255,255,.07)'; g.lineWidth = 3; g.strokeRect(70, 70, 372, 372);
-  const ft = new THREE.CanvasTexture(cv); ft.colorSpace = THREE.SRGBColorSpace;
+  const ft = canvasTex(512, 512, g => {
+    const grd = g.createRadialGradient(256, 256, 40, 256, 256, 360);
+    grd.addColorStop(0, '#3d8a5c'); grd.addColorStop(1, '#1f5338'); g.fillStyle = grd; g.fillRect(0, 0, 512, 512);
+    g.strokeStyle = 'rgba(255,255,255,.07)'; g.lineWidth = 3; g.strokeRect(70, 70, 372, 372);
+  });
   const felt = new THREE.Mesh(new THREE.PlaneGeometry(36, 36), new THREE.MeshStandardMaterial({ map: ft, roughness: 0.95 }));
   felt.rotation.x = -Math.PI / 2; felt.receiveShadow = true; scene.add(felt);
   // 卓の縁

@@ -152,7 +152,7 @@
   // 理・鳴・和・切・北のボタン。雀魂と同じで、1局ごとに「理だけ ON」に戻す
   const autoDefault = () => ({ sort: true, nocall: false, win: false, tsumogiri: false, kita: false });
   const S = {
-    G: null, me: 0, pending: null, reveal: false, hint: true, tilt: true, sfx: true, tap2: false, lift: null,
+    G: null, me: 0, pending: null, reveal: false, hint: true, tilt: true, dcor: true, sfx: true, tap2: false, lift: null,
     // 雀魂風の切り替え: 理牌・鳴きなし・自動和了・自動ツモ切り・自動北抜き
     auto: autoDefault(), handOrder: null,
     freq: 'every', tier: 'quick', oppTier: 'quick',
@@ -165,11 +165,11 @@
   try { if (window.caches) caches.open(AI_CACHE).then(c => c.keys().then(ks => ks.filter(k => /\/models\/riichi-[34]p-2612\.safetensors$/.test(k.url)).forEach(k => c.delete(k)))).catch(() => { }); } catch (e) { }
   try { if (window.caches) caches.keys().then(ks => ks.filter(k => k.startsWith('mj-ai-') && k !== AI_CACHE).forEach(k => caches.delete(k))).catch(() => { }); } catch (e) { }
   let S_setup0 = null;
-  try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); S_setup0 = sv.setup || null; if (sv.reveal) S.reveal = true; Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint, speedLv: sv.speedLv || S.speedLv, tilt: sv.tilt !== false, sfx: sv.sound !== false, tap2: !!sv.tap2, players: sv.players === 3 ? 3 : 4, rule: sv.rule === 'tenhou' ? 'tenhou' : 'majsoul' }); } catch (e) { }
+  try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); S_setup0 = sv.setup || null; if (sv.reveal) S.reveal = true; Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint, speedLv: sv.speedLv || S.speedLv, tilt: sv.tilt !== false, dcor: sv.dcor !== false, sfx: sv.sound !== false, tap2: !!sv.tap2, players: sv.players === 3 ? 3 : 4, rule: sv.rule === 'tenhou' ? 'tenhou' : 'majsoul' }); } catch (e) { }
   // 2タップで打牌: 指で操作する端末 (スマホ・タブレット) だけで選べる。PC はマウスを乗せると牌が上がり、1クリックで切る (雀魂の PC 版と同じ)
   const TOUCH = (() => { try { return matchMedia('(hover: none)').matches; } catch (e) { return false; } })();
   const tap2On = () => TOUCH && !!S.tap2;
-  const saveSettings = () => { try { localStorage.setItem('mj-settings', JSON.stringify({ freq: S.freq, tier: S.tier, hint: S.hint, speedLv: S.speedLv, tilt: S.tilt, sound: !!S.sfx, tap2: !!S.tap2, players: S.players, rule: S.rule, setup: S.setup || S_setup0, reveal: !!S.reveal })); } catch (e) { } };
+  const saveSettings = () => { try { localStorage.setItem('mj-settings', JSON.stringify({ freq: S.freq, tier: S.tier, hint: S.hint, speedLv: S.speedLv, tilt: S.tilt, dcor: !!S.dcor, sound: !!S.sfx, tap2: !!S.tap2, players: S.players, rule: S.rule, setup: S.setup || S_setup0, reveal: !!S.reveal })); } catch (e) { } };
 
   // ---------- 牌 ----------
   // 筒子・索子は SVG で絵柄を描く (viewBox 30x40)
@@ -437,6 +437,14 @@
     const tops = new Set([...A.querySelectorAll('.act')].map(b => b.offsetTop));
     if (tops.size > 1) row.classList.add('wide');
   }
+  // 立体表示: ドラ表示牌を卓の左上にも大きく出す (雀魂と同じ場所)。まだめくれていない分は裏向き
+  function doraCorner(board, on) {
+    let el = board.querySelector(':scope > .dcor');
+    if (!on) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement('div'); el.className = 'dcor'; el.title = 'ドラ表示牌'; board.appendChild(el); }
+    const h = S.G.h, html = '<span class="dt">' + [0, 1, 2, 3, 4].map(i => tileHTML(i < h.doraCount ? h.doraInds[i] : -1, 'sm')).join('') + '</span>';
+    if (S.doraCor !== html || !el.firstChild) { el.innerHTML = html; S.doraCor = html; }
+  }
   function renderInner(G) {
     const order = [1, 2, 3, 0].slice(0, NP() - 1).concat([0]).map(i => (S.me + i) % NP()).filter((v, i, a) => a.indexOf(v) === i);
     const d3 = use3d();
@@ -447,7 +455,7 @@
     if (!board || !hand) {
       tbl.innerHTML = `<div class="board">${boardInner}</div>` + handHTML;
       S.boardInner = boardInner;
-      if (d3) { const b = tbl.querySelector('.board'); b.classList.add('b3d'); window.Table3D.mount(b); window.Table3D.update(snap3d()); }
+      if (d3) { const b = tbl.querySelector('.board'); b.classList.add('b3d'); window.Table3D.mount(b); window.Table3D.update(snap3d()); doraCorner(b, S.dcor); }
       return;
     }
     if (S.boardInner !== boardInner) {
@@ -458,6 +466,7 @@
     board.classList.toggle('b3d', d3);
     if (d3) { window.Table3D.mount(board); window.Table3D.update(snap3d()); }
     else if (window.Table3D) window.Table3D.unmount();
+    doraCorner(board, d3 && S.dcor);
     patchHand(hand, handHTML);
   }
   function patchHand(hand, html) {
@@ -1911,11 +1920,15 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     const setTap2 = v => { S.tap2 = !!v; if (!S.tap2) S.lift = null; $('#tap2').checked = S.tap2; $('#tap2s').value = S.tap2 ? '1' : '0'; document.body.classList.toggle('tap2', tap2On()); saveSettings(); if (S.G) render(); };
     $('#tap2').checked = !!S.tap2; $('#tap2s').value = S.tap2 ? '1' : '0';
     $('#tap2').onchange = e => setTap2(e.target.checked); $('#tap2s').onchange = e => setTap2(e.target.value === '1');
+    // 左上のドラ表示牌は立体表示のときだけなので、平面のときはチェックボックスも出さない
+    const dcorRow = () => { $('#dcor-row').hidden = !S.tilt; };
+    $('#dcor').checked = !!S.dcor; dcorRow();
+    $('#dcor').onchange = e => { S.dcor = e.target.checked; saveSettings(); const b = $('#table > .board'); if (S.G && b) doraCorner(b, use3d() && S.dcor); };
     $('#sfx').checked = !!S.sfx; $('#sfx').onchange = e => { S.sfx = e.target.checked; saveSettings(); if (S.sfx) { Sfx.wake(true); setTimeout(() => Sfx.play(), 300); } };
     $('#tilt').checked = !!S.tilt; document.body.classList.toggle('tilt', !!S.tilt); if (S.tilt) load3d();
-    $('#tilt').onchange = e => { S.tilt = e.target.checked; document.body.classList.toggle('tilt', S.tilt); if (S.tilt) load3d(); saveSettings(); fitTable(); S.boardInner = null; render(); };
+    $('#tilt').onchange = e => { S.tilt = e.target.checked; dcorRow(); document.body.classList.toggle('tilt', S.tilt); if (S.tilt) load3d(); saveSettings(); fitTable(); S.boardInner = null; render(); };
     addEventListener('table3d-ready', () => { S.boardInner = null; if (S.G) render(); });
-    addEventListener('table3d-failed', () => { S.tilt = false; saveSettings(); $('#tilt').checked = false; document.body.classList.remove('tilt'); S.boardInner = null; if (S.G) render(); addLog('この端末では立体表示を使えないので、平面の卓に戻しました', 'warn'); });
+    addEventListener('table3d-failed', () => { S.tilt = false; saveSettings(); $('#tilt').checked = false; dcorRow(); document.body.classList.remove('tilt'); S.boardInner = null; if (S.G) render(); addLog('この端末では立体表示を使えないので、平面の卓に戻しました', 'warn'); });
     $('#speed').value = String(S.speedLv); $('#speed-lab').textContent = speedName(S.speedLv);
     $('#rule').value = S.rule || 'majsoul';
     // 相手と推奨手の AI は、四麻用と三麻用を別々に覚える (S.ai[4] と S.ai[3])。三麻では相手は 2 人、pxr は選べない
