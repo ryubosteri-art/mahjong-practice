@@ -1886,7 +1886,9 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     // 立体表示では卓が奥に倒れて低く見えるぶん、少し大きくできる
     const flat = 1;
     const byHeight = (innerHeight - top - actions - gaps - pad - bottom - lift) / (flat + 1.6 / 15.5);
-    const side = matchMedia('(min-width:1200px)').matches ? 184 : 0;
+    // 設定を卓の左に並べるとき (PC と、タブレットの横置き。index.html の @media と同じ条件) は、その欄の幅を空ける
+    const TAB_LAND = matchMedia('(min-width:1000px) and (max-width:1199px) and (min-aspect-ratio:7/5) and (min-height:501px) and (pointer:coarse)').matches;
+    const side = matchMedia('(min-width:1200px)').matches ? 184 : TAB_LAND ? 164 : 0;
     const byWidth = innerWidth - 32 - 340 - 14 - side - pad;
     const bs = Math.floor(Math.max(360, Math.min(byHeight, byWidth, 1200)));
     root.style.setProperty('--bs', bs + 'px');
