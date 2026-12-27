@@ -380,7 +380,7 @@
       try {
         if (this.ctx.state !== 'running') this.ctx.resume().catch(() => { });
         const src = this.ctx.createBufferSource(), g = this.ctx.createGain();
-        src.buffer = buf; g.gain.value = this.VOL;
+        src.buffer = buf; g.gain.value = this.VOL * (kind === 'alert' ? 1.26 : 1); // お知らせは打牌より丸い音で小さく聞こえるので、+2dB
         src.connect(g); g.connect(this.ctx.destination);
         // お知らせは、直前の打牌などの音と重ならないように少しずらす
         const now = this.ctx.currentTime, at = kind === 'alert' ? Math.max(now, this.last + 0.2) : now;
