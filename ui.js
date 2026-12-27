@@ -345,9 +345,9 @@
     const dora = []; for (let i = 0; i < h.doraCount; i++) dora.push(h.doraInds[i]);
     return { round: G.roundName(), honba: G.honba, kyotaku: G.kyotaku, wall: h.wall.length, dora, doraKinds: doraKinds(), seats, win: S.winTile ?? null };
   }
-  // 効果音: 打牌は合成した「パチッ」を 3 種類 (毎回少しずつ違う音に)、立直は「シュッ＋強打」、和了は「手牌を倒すパタパタ」。iPhone は画面を触ったときに音を許可する決まりがあるので、そのときに準備する
+  // 効果音: 打牌は合成した「パチッ」を 3 種類 (毎回少しずつ違う音に)、立直は「シュッ＋強打」、和了は「手牌を倒すパタパタ」、鳴き・カン・北抜きは「シュッ＋カチッ」、押せるボタンが出たお知らせは「コンッ」。iPhone は画面を触ったときに音を許可する決まりがあるので、そのときに準備する
   const Sfx = {
-    ctx: null, bufs: null, extra: {}, loading: null, extraLoading: null, i: 0, VOL: 0.35, waiting: null, unlocked: false,
+    ctx: null, bufs: null, extra: {}, loading: null, extraLoading: null, i: 0, VOL: 0.35, last: 0, waiting: null, unlocked: false,
     // 音のファイルは、効果音が ON ならページを開いた時点で読み込んでおく (第一打牌に間に合うように)。
     // 読み込みと準備はタップ前でもできる。音を出すのだけはタップが必要 (iPhone の決まり)
     prepare() {
@@ -356,7 +356,7 @@
         if (!this.ctx) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; this.ctx = new AC(); }
         const get = name => fetch('sound/' + name + '.wav' + (window.APP_VER ? '?v=' + window.APP_VER : '')).then(r => r.arrayBuffer()).then(b => new Promise((ok, ng) => this.ctx.decodeAudioData(b, ok, ng)));
         if (!this.loading) this.loading = Promise.all([1, 2, 3].map(n => get('discard' + n))).then(b => { this.bufs = b; this.flush(); }).catch(() => { this.loading = null; });
-        if (!this.extraLoading) this.extraLoading = Promise.all(['riichi', 'win'].map(k => get(k).then(buf => { this.extra[k] = buf; }))).catch(() => { this.extraLoading = null; });
+        if (!this.extraLoading) this.extraLoading = Promise.all(['riichi', 'win', 'call', 'alert'].map(k => get(k).then(buf => { this.extra[k] = buf; }))).catch(() => { this.extraLoading = null; });
       } catch (e) { }
     },
     // 止まっていたら動かし直す。iPhone はほかのアプリに切り替えると「中断 (interrupted)」になるので、それも含めて戻す
@@ -375,15 +375,23 @@
     play(kind) {
       if (!S.sfx) return;
       if (!this.ctx || !this.bufs) { this.prepare(); this.waiting = { kind, t: performance.now() }; return; }
+      if ((kind === 'call' || kind === 'alert') && !this.extra[kind]) return; // まだ読めていない: 打牌の音で代わりに鳴らすと紛らわしい
       const buf = kind && this.extra[kind] || this.bufs[this.i++ % this.bufs.length];
       try {
         if (this.ctx.state !== 'running') this.ctx.resume().catch(() => { });
         const src = this.ctx.createBufferSource(), g = this.ctx.createGain();
         src.buffer = buf; g.gain.value = this.VOL;
-        src.connect(g); g.connect(this.ctx.destination); src.start();
+        src.connect(g); g.connect(this.ctx.destination);
+        // お知らせは、直前の打牌などの音と重ならないように少しずらす
+        const now = this.ctx.currentTime, at = kind === 'alert' ? Math.max(now, this.last + 0.2) : now;
+        src.start(at); this.last = at;
       } catch (e) { }
     },
   };
+  // 押せるボタン (ロン・ポン・チー・カン・ツモ・立直・北抜き・九種九牌) が出たら、そのたびにお知らせを鳴らす
+  function alertChoice({ type, opts: o }) {
+    if (type === 'call' || o.tsumo || o.riichi.length || o.ankan.length || o.kakan.length || o.kita || o.kyuushu) Sfx.play('alert');
+  }
   for (const ev of ['pointerdown', 'touchend', 'keydown']) addEventListener(ev, () => Sfx.wake(true), { capture: true });
   // ページに戻ってきたとき (アプリの切り替え・タブの切り替え・戻るボタン) にも動かし直す
   document.addEventListener('visibilitychange', () => { if (!document.hidden) Sfx.wake(false); });
@@ -1388,6 +1396,7 @@
         return { type: 'discard', tile: id };
       }
     }
+    alertChoice(req);
     return new Promise(res => { S.pending = { at: performance.now(), seat, req, resolve: res }; startAdvice(); });
   }
   async function claudeTurn(seat, req) {
@@ -1466,6 +1475,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     }
     if (type === 'discard' && d.seat !== S.me && use3d()) await showPull(G, d);
     if (type === 'discard') Sfx.play(d.riichi ? 'riichi' : null);
+    if (type === 'call' || type === 'kan' || type === 'kita') Sfx.play('call');
     if (type === 'discard' && d.riichi) {
       say(d.seat === S.me ? '立直！がんばれ〜' : `${G.players[d.seat].name}が立直！危ない牌に気をつけて`);
       addLog(`${seatLabel(d.seat)} 立直 (宣言牌 ${MJ.tileName(d.tile)})`, 'rch');
