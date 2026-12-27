@@ -388,9 +388,15 @@
       } catch (e) { }
     },
   };
-  // 押せるボタン (ロン・ポン・チー・カン・ツモ・立直・北抜き・九種九牌) が出たら、そのたびにお知らせを鳴らす
+  // 押せるボタン (ロン・ポン・チー・カン・ツモ・立直・北抜き・九種九牌) が出たときのお知らせ。
+  // 見送ったまま出続けているカン・北抜き・立直は、毎巡は鳴らさない (新しく出たときと、また北をツモったときだけ)
   function alertChoice({ type, opts: o }) {
-    if (type === 'call' || o.tsumo || o.riichi.length || o.ankan.length || o.kakan.length || o.kita || o.kyuushu) Sfx.play('alert');
+    if (type === 'call') return Sfx.play('alert');
+    const now = [...o.ankan.map(k => 'a' + k), ...o.kakan.map(k => 'k' + k)];
+    if (o.kita) now.push('kita'); if (o.riichi.length) now.push('riichi');
+    const prev = S.alerted || [], fresh = now.some(k => !prev.includes(k));
+    S.alerted = now;
+    if (fresh || o.tsumo || o.kyuushu || (o.kita && o.drawn != null && o.drawn >> 2 === 30)) Sfx.play('alert');
   }
   for (const ev of ['pointerdown', 'touchend', 'keydown']) addEventListener(ev, () => Sfx.wake(true), { capture: true });
   // ページに戻ってきたとき (アプリの切り替え・タブの切り替え・戻るボタン) にも動かし直す
@@ -1463,7 +1469,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     if (S.eps) await S.eps.onEvent(G, type, d);
     Stats.onEvent(G, type, d);
     if (type === 'handStart') {
-      S.reserve = null; S.lift = null; S.handOrder = null;
+      S.reserve = null; S.lift = null; S.handOrder = null; S.alerted = null;
       S.auto = autoDefault(); // 連荘でも途中流局のあとでも、配り直すたびに戻す
       if (S.handsSeen++) $('#chat-log').innerHTML = ''; // 1局ごとにアドバイス欄をクリーンアップ(初回は開始メモを残す)
       S.log = []; addLog(`${G.roundName()} ${G.honba}本場 開始 ・ 親: ${G.players[G.dealer].name}`, 'head');
