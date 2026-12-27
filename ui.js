@@ -1833,7 +1833,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     // 牌譜 (天鳳形式) の記録
     S.rec = window.Paifu ? new Paifu.Recorder(MJ, { names: seats.map(p => p.name), length: +$('#length').value, title: '麻雀練習卓' }) : null;
     S.recInfo = { id: Stats.cur.id, at: Stats.cur.at, n: NPL, rule: S.rule, length: +$('#length').value, me: S.me, opp: Stats.cur.opp, done: false };
-    $('#subline').innerHTML = `<span>${NPL === 3 ? '三人' : '四人'}${$('#length').value === '2' ? '東南戦' : '東風戦'}</span><span>${S.rule === 'tenhou' ? '天鳳ルール準拠' : '雀魂ルール準拠'}</span><span>持ち時間なし</span>`;
+    $('#subline').innerHTML = `<span>${NPL === 3 ? '三人' : '四人'}${$('#length').value === '2' ? '東南戦' : '東風戦'}</span><span>${S.rule === 'tenhou' ? '天鳳ルール準拠' : '雀魂ルール準拠'}</span>`;
     fitTable();
     // 小さいスマホでは、対局が始まったら卓の上端まで自動でスクロールする (卓と手牌を1画面に)
     if (matchMedia('(max-width:385px),(max-width:980px) and (max-height:600px)').matches && !matchMedia('(orientation:landscape) and (max-height:500px) and (pointer:coarse)').matches) setTimeout(() => $('#table').scrollIntoView({ block: 'start', behavior: 'smooth' }), 300);
