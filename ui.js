@@ -453,10 +453,11 @@
     if (hand.length % 3 !== 1) return null;
     const ws = MJ.waitValues(S.G, S.me, hand, !!P.riichi);
     if (!ws.length) return null;
-    const menzen = P.melds.every(m => m.type === 'ankan');
     const fu = P.riichiFuriten || P.furitenTemp || ws.some(w => P.discKinds.has(w.k) || (out != null && w.k === out >> 2));
-    const note = fu ? 'フリテン' : ws.some(w => w.ron) ? '' : menzen ? (P.riichi ? '' : 'ダマは役なし') : '役なし';
-    return { ws, note };
+    const note = fu ? 'フリテン' : ws.some(w => w.ron) || P.riichi ? '' : '役なし'; // 門前でも「役なし」(雀魂と同じ)
+    // 片あがり: 役のある待ちと無い待ちが混ざっているときは、無い方の牌に印を付ける
+    const part = ws.some(w => w.ron) && !P.riichi ? '役なし' : '';
+    return { ws, note, part };
   }
   function focusView() {
     const G = S.G, board = $('#table > .board'); if (!G || !G.h || !board) return;
@@ -469,7 +470,7 @@
     if (!info) { if (el) el.remove(); return; }
     if (!el) { el = document.createElement('div'); el.className = 'waits'; board.appendChild(el); }
     const n = info.ws.length; // 待ちが多いときは数字だけにして、国士無双十三面待ちでも 1 列に収める
-    const html = `<span class="wl">待ち${info.note ? `<b>${info.note}</b>` : ''}</span>` + info.ws.map(w => `<span class="w${w.rem ? '' : ' none'}">${tileHTML(w.k * 4 + 1, 'sm')}<i>${w.rem}${n > 5 ? '' : '枚'}</i></span>`).join('');
+    const html = `<span class="wl">待ち${info.note ? `<b>${info.note}</b>` : ''}</span>` + info.ws.map(w => `<span class="w${w.rem ? '' : ' none'}${info.part && !w.ron ? ' ny' : ''}">${tileHTML(w.k * 4 + 1, 'sm')}<i>${w.rem}${n > 5 ? '' : '枚'}</i>${info.part && !w.ron ? `<b>${info.part}</b>` : ''}</span>`).join('');
     el.classList.toggle('many', n > 5);
     el.style.setProperty('--w', (n > 5 ? Math.min(5, 80 / n - 1) : 5.6).toFixed(2) + 'cqw');
     if (el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; }
