@@ -152,7 +152,7 @@
   // 理・鳴・和・切・北のボタン。雀魂と同じで、1局ごとに「理だけ ON」に戻す
   const autoDefault = () => ({ sort: true, nocall: false, win: false, tsumogiri: false, kita: false });
   const S = {
-    G: null, me: 0, pending: null, reveal: false, hint: true, tilt: true, dcor: true, waits: true, same: true, hov: null, sfx: true, tap2: false, lift: null,
+    G: null, me: 0, pending: null, reveal: false, hint: true, tilt: true, dcor: true, waits: true, same: true, hov: null, sfx: true, tap2: true, lift: null,
     // 雀魂風の切り替え: 理牌・鳴きなし・自動和了・自動ツモ切り・自動北抜き
     auto: autoDefault(), handOrder: null,
     freq: 'every', tier: 'quick', oppTier: 'quick',
@@ -165,7 +165,7 @@
   try { if (window.caches) caches.open(AI_CACHE).then(c => c.keys().then(ks => ks.filter(k => /\/models\/riichi-[34]p-2612\.safetensors$/.test(k.url)).forEach(k => c.delete(k)))).catch(() => { }); } catch (e) { }
   try { if (window.caches) caches.keys().then(ks => ks.filter(k => k.startsWith('mj-ai-') && k !== AI_CACHE).forEach(k => caches.delete(k))).catch(() => { }); } catch (e) { }
   let S_setup0 = null;
-  try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); S_setup0 = sv.setup || null; if (sv.reveal) S.reveal = true; Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint, speedLv: sv.speedLv || S.speedLv, tilt: sv.tilt !== false, dcor: sv.dcor !== false, waits: sv.waits !== false, same: sv.same !== false, sfx: sv.sound !== false, tap2: !!sv.tap2, players: sv.players === 3 ? 3 : 4, rule: sv.rule === 'tenhou' ? 'tenhou' : 'majsoul' }); } catch (e) { }
+  try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); S_setup0 = sv.setup || null; if (sv.reveal) S.reveal = true; Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint, speedLv: sv.speedLv || S.speedLv, tilt: sv.tilt !== false, dcor: sv.dcor !== false, waits: sv.waits !== false, same: sv.same !== false, sfx: sv.sound !== false, tap2: sv.tap2 ?? true, players: sv.players === 3 ? 3 : 4, rule: sv.rule === 'tenhou' ? 'tenhou' : 'majsoul' }); } catch (e) { }
   // 2タップで打牌: 指で操作する端末 (スマホ・タブレット) だけで選べる。PC はマウスを乗せると牌が上がり、1クリックで切る (雀魂の PC 版と同じ)
   const TOUCH = (() => { try { return matchMedia('(hover: none)').matches; } catch (e) { return false; } })();
   const tap2On = () => TOUCH && !!S.tap2;
@@ -597,7 +597,7 @@
       // 立直中のツモは「スキップ」で見逃せる (立直中はツモ切りしかできないので、そのまま切る)
       // カン・北抜きだけのときは普通の大きさ。和了を逃すツモのときは、押し間違えないように小さい方
       if ((o.tsumo || o.ankan.length || o.kita) && S.G.h.P[S.me].riichi && o.discards.includes(o.drawn)) b.push(`<button class="act skip" data-act="skip-${o.tsumo ? 'tsumo' : 'turn'}">スキップ</button>`);
-      if (!b.length) b.push('<span class="wait-note">切る牌を選んでください</span>');
+      if (!b.length) b.push(`<span class="wait-note">${tap2On() && S.lift != null ? 'もう一度押すと切ります' : '切る牌を選んでください'}</span>`);
       return b.join('');
     }
     if (S.chiPick) {
