@@ -152,7 +152,7 @@
   // 理・鳴・和・切・北のボタン。雀魂と同じで、1局ごとに「理だけ ON」に戻す
   const autoDefault = () => ({ sort: true, nocall: false, win: false, tsumogiri: false, kita: false });
   const S = {
-    G: null, me: 0, pending: null, reveal: false, hint: true, tilt: true, dcor: true, sfx: true, tap2: false, lift: null,
+    G: null, me: 0, pending: null, reveal: false, hint: true, tilt: true, dcor: true, waits: true, same: true, hov: null, sfx: true, tap2: false, lift: null,
     // 雀魂風の切り替え: 理牌・鳴きなし・自動和了・自動ツモ切り・自動北抜き
     auto: autoDefault(), handOrder: null,
     freq: 'every', tier: 'quick', oppTier: 'quick',
@@ -165,11 +165,11 @@
   try { if (window.caches) caches.open(AI_CACHE).then(c => c.keys().then(ks => ks.filter(k => /\/models\/riichi-[34]p-2612\.safetensors$/.test(k.url)).forEach(k => c.delete(k)))).catch(() => { }); } catch (e) { }
   try { if (window.caches) caches.keys().then(ks => ks.filter(k => k.startsWith('mj-ai-') && k !== AI_CACHE).forEach(k => caches.delete(k))).catch(() => { }); } catch (e) { }
   let S_setup0 = null;
-  try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); S_setup0 = sv.setup || null; if (sv.reveal) S.reveal = true; Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint, speedLv: sv.speedLv || S.speedLv, tilt: sv.tilt !== false, dcor: sv.dcor !== false, sfx: sv.sound !== false, tap2: !!sv.tap2, players: sv.players === 3 ? 3 : 4, rule: sv.rule === 'tenhou' ? 'tenhou' : 'majsoul' }); } catch (e) { }
+  try { const sv = JSON.parse(localStorage.getItem('mj-settings') || '{}'); S_setup0 = sv.setup || null; if (sv.reveal) S.reveal = true; Object.assign(S, { freq: sv.freq || S.freq, tier: sv.tier || S.tier, hint: sv.hint ?? S.hint, speedLv: sv.speedLv || S.speedLv, tilt: sv.tilt !== false, dcor: sv.dcor !== false, waits: sv.waits !== false, same: sv.same !== false, sfx: sv.sound !== false, tap2: !!sv.tap2, players: sv.players === 3 ? 3 : 4, rule: sv.rule === 'tenhou' ? 'tenhou' : 'majsoul' }); } catch (e) { }
   // 2タップで打牌: 指で操作する端末 (スマホ・タブレット) だけで選べる。PC はマウスを乗せると牌が上がり、1クリックで切る (雀魂の PC 版と同じ)
   const TOUCH = (() => { try { return matchMedia('(hover: none)').matches; } catch (e) { return false; } })();
   const tap2On = () => TOUCH && !!S.tap2;
-  const saveSettings = () => { try { localStorage.setItem('mj-settings', JSON.stringify({ freq: S.freq, tier: S.tier, hint: S.hint, speedLv: S.speedLv, tilt: S.tilt, dcor: !!S.dcor, sound: !!S.sfx, tap2: !!S.tap2, players: S.players, rule: S.rule, setup: S.setup || S_setup0, reveal: !!S.reveal })); } catch (e) { } };
+  const saveSettings = () => { try { localStorage.setItem('mj-settings', JSON.stringify({ freq: S.freq, tier: S.tier, hint: S.hint, speedLv: S.speedLv, tilt: S.tilt, dcor: !!S.dcor, waits: !!S.waits, same: !!S.same, sound: !!S.sfx, tap2: !!S.tap2, players: S.players, rule: S.rule, setup: S.setup || S_setup0, reveal: !!S.reveal })); } catch (e) { } };
 
   // ---------- 牌 ----------
   // 筒子・索子は SVG で絵柄を描く (viewBox 30x40)
@@ -236,7 +236,7 @@
     const suit = k < 27 ? ' s-' + 'mps'[Math.floor(k / 9)] : ' hon h' + k;
     const dora = S.doraNow && (red || S.doraNow.has(k)) && !/\bmini\b|\bsm\b/.test(cls) ? ' dora' : '';
     if (id === S.winTile && !/\bwint\b/.test(cls)) cls += ' wint'; // 「卓を見る」のとき、卓の上の和了牌にも赤い枠
-    return `<span class="t fi${suit}${red ? ' red' : ''}${dora} ${cls}" ${attrs} title="${MJ.tileName(id)}"><img class="fimg" src="tiles/${tileFile(k, red)}.svg" alt="${MJ.tileName(id)}" draggable="false"></span>`;
+    return `<span data-k="${k}" class="t fi${suit}${red ? ' red' : ''}${dora} ${cls}" ${attrs} title="${MJ.tileName(id)}"><img class="fimg" src="tiles/${tileFile(k, red)}.svg" alt="${MJ.tileName(id)}" draggable="false"></span>`;
   }
   window.__tileHTML = tileHTML;
   // 牌の絵柄 (tiles/*.svg) の読み込みに失敗したら、少し待って読み直す (読み直さないと白い牌のままになる)
@@ -442,10 +442,40 @@
     let el = board.querySelector(':scope > .dcor');
     if (!on) { if (el) el.remove(); return; }
     if (!el) { el = document.createElement('div'); el.className = 'dcor'; el.title = 'ドラ表示牌'; board.appendChild(el); }
-    const h = S.G.h, html = '<span class="dt">' + [0, 1, 2, 3, 4].map(i => tileHTML(i < h.doraCount ? h.doraInds[i] : -1, 'sm')).join('') + '</span>';
+    const h = S.G.h, html = '<span class="dt">' + [0, 1, 2, 3, 4].map(i => tileHTML(i < h.doraCount ? h.doraInds[i] : -1, 'sm')).join('') + `</span><span class="ds"><span title="供託"><i class="tenbo k"></i>${S.G.kyotaku}</span><span title="本場"><i class="tenbo h"></i>${S.G.honba}</span></span>`;
     if (S.doraCor !== html || !el.firstChild) { el.innerHTML = html; S.doraCor = html; }
   }
-  function renderInner(G) {
+  // ---------- 待ち牌の表示と、同じ牌を青くする表示 ----------
+  // 見ている牌: マウスを乗せた牌 (PC) か、2タップで浮かせた牌
+  const focusTile = P => [S.hov, S.lift].find(id => id != null && P.hand.includes(id)) ?? null;
+  function waitInfo(P, out) {
+    const hand = out == null ? P.hand : P.hand.filter(x => x !== out);
+    if (hand.length % 3 !== 1) return null;
+    const ws = MJ.waitValues(S.G, S.me, hand, !!P.riichi);
+    if (!ws.length) return null;
+    const menzen = P.melds.every(m => m.type === 'ankan');
+    const fu = P.riichiFuriten || P.furitenTemp || ws.some(w => P.discKinds.has(w.k) || (out != null && w.k === out >> 2));
+    const note = fu ? 'フリテン' : ws.some(w => w.ron) ? '' : menzen ? (P.riichi ? '' : 'ダマは役なし') : '役なし';
+    return { ws, note };
+  }
+  function focusView() {
+    const G = S.G, board = $('#table > .board'); if (!G || !G.h || !board) return;
+    const P = G.h.P[S.me], f = S.laid ? null : focusTile(P), k = S.same && f != null ? f >> 2 : -1;
+    if (use3d()) window.Table3D.setSame(k);
+    else board.querySelectorAll('.t.fi:not(.gone)').forEach(e => e.classList.toggle('same', k >= 0 && !e.closest('.inds,.waits') && +e.dataset.k === k));
+    // 14 枚あるときは「見ている牌を切ったら」、13 枚のときは今の待ち
+    const info = S.waits && !S.laid ? (P.hand.length % 3 === 1 ? waitInfo(P, null) : f != null ? waitInfo(P, f) : null) : null;
+    let el = board.querySelector(':scope > .waits');
+    if (!info) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement('div'); el.className = 'waits'; board.appendChild(el); }
+    const n = info.ws.length; // 待ちが多いときは数字だけにして、国士無双十三面待ちでも 1 列に収める
+    const html = `<span class="wl">待ち${info.note ? `<b>${info.note}</b>` : ''}</span>` + info.ws.map(w => `<span class="w${w.rem ? '' : ' none'}">${tileHTML(w.k * 4 + 1, 'sm')}<i>${w.rem}${n > 5 ? '' : '枚'}</i></span>`).join('');
+    el.classList.toggle('many', n > 5);
+    el.style.setProperty('--w', (n > 5 ? Math.min(5, 80 / n - 1) : 5.6).toFixed(2) + 'cqw');
+    if (el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; }
+  }
+  function renderInner(G) { renderTable(G); focusView(); }
+  function renderTable(G) {
     const order = [1, 2, 3, 0].slice(0, NP() - 1).concat([0]).map(i => (S.me + i) % NP()).filter((v, i, a) => a.indexOf(v) === i);
     const d3 = use3d();
     const boardInner = d3 ? '' : centerHTML() + order.map(layerHTML).join('');
@@ -605,6 +635,10 @@
   }
   function bindTable() {
     const tbl = $('#table');
+    // マウスのある端末では、牌に乗せただけで待ちと同じ牌を見られる
+    const hov = id => { if (S.hov !== id) { S.hov = id; focusView(); } };
+    tbl.addEventListener('pointerover', e => { if (e.pointerType !== 'mouse') return; const t = e.target.closest('.hand .t[data-id]'); hov(t ? +t.dataset.id : null); });
+    tbl.addEventListener('pointerleave', () => hov(null));
     tbl.addEventListener('click', e => {
       const t = e.target.closest('.hand .t.can, .hand .t.pre');
       if (t) return onTile(+t.dataset.id);
@@ -1924,6 +1958,7 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     const dcorRow = () => { $('#dcor-row').hidden = !S.tilt; };
     $('#dcor').checked = !!S.dcor; dcorRow();
     $('#dcor').onchange = e => { S.dcor = e.target.checked; saveSettings(); const b = $('#table > .board'); if (S.G && b) doraCorner(b, use3d() && S.dcor); };
+    for (const id of ['waits', 'same']) { $('#' + id).checked = !!S[id]; $('#' + id).onchange = e => { S[id] = e.target.checked; saveSettings(); focusView(); }; }
     $('#sfx').checked = !!S.sfx; $('#sfx').onchange = e => { S.sfx = e.target.checked; saveSettings(); if (S.sfx) { Sfx.wake(true); setTimeout(() => Sfx.play(), 300); } };
     $('#tilt').checked = !!S.tilt; document.body.classList.toggle('tilt', !!S.tilt); if (S.tilt) load3d();
     $('#tilt').onchange = e => { S.tilt = e.target.checked; dcorRow(); document.body.classList.toggle('tilt', S.tilt); if (S.tilt) load3d(); saveSettings(); fitTable(); S.boardInner = null; render(); };

@@ -103,6 +103,17 @@ function faceMaterial(id) {
   return faceMat.get(name);
 }
 
+// 選んだ牌と同じ種類の牌を青くする。卓を作り直さずに、表の面の色だけ差し替える
+let sameList = [], sameK = -1;
+function paintSame() {
+  for (const t of sameList) {
+    const on = t.k === sameK;
+    if (on === !!t.old) continue;
+    if (on) { t.old = t.body.material; const m = t.old.slice(); m[2] = m[2].clone(); m[2].color = new THREE.Color(0x6fb4ff); m[2].emissive = new THREE.Color(0x2f7fe0); m[2].emissiveIntensity = 0.28; t.body.material = m; }
+    else { t.body.material[2].dispose(); t.body.material = t.old; t.old = null; }
+  }
+}
+
 // 牌 1 枚。y=0 の面に置いた状態 (表が上、上辺が -z)。id<0 なら伏せた牌
 function tile(id, opt = {}) {
   const g = new THREE.Group();
@@ -115,6 +126,7 @@ function tile(id, opt = {}) {
   else { back.position.y = TW + TB / 2; body.position.y = TW / 2; } // 伏せた牌は背が上
   body.castShadow = back.castShadow = true;
   g.add(body, back);
+  if (face && !opt.gone && !opt.noDora) sameList.push({ k: id >> 2, body }); // 河と鳴きの牌 (同じ牌を青くするため)
   if (opt.gone) g.children.forEach(m => { m.material = Array.isArray(m.material) ? m.material.map(x => x.clone()) : m.material.clone(); (Array.isArray(m.material) ? m.material : [m.material]).forEach(x => { x.transparent = true; x.opacity = 0.45; }); });
   if (opt.dim) body.material = body.material.map(m => { const c = m.clone(); c.color = new THREE.Color(0xe4dfd2); return c; });
   if (isDora && !opt.gone) {
@@ -366,19 +378,22 @@ export const Table3D = {
   unmount() { if (renderer && renderer.domElement.parentNode) renderer.domElement.remove(); if (host) { const b = host.querySelector(':scope > .ntags'); if (b) b.remove(); } host = null; },
   update(st) {
     if (!ready || !host) { pending = st; return; }
-    clear(root);
+    clear(root); sameList = [];
     doraSet = new Set(st.doraKinds || []); sparkles = []; winId = st.win == null ? null : st.win;
     const groups = st.seats.map(s => { const g = seatGroup(s, st); root.add(g); return [s, g]; });
     // ドラ表示牌 (中央の箱の上、大きめに)
     const n = st.dora.length, sc = 0.85, step = W * sc + 0.08;
     st.dora.forEach((id, i) => { const t = tile(id, { noDora: true }); t.scale.setScalar(sc); t.position.set((i - (n - 1) / 2) * step, 0.5, 0.55); root.add(t); });
     paintPanel(st);
+    paintSame();
     fitRows(groups);
     renderer.shadowMap.needsUpdate = true;
     draw();
     nameTags(groups);
     if (sparkles.length) startAnim();
   },
+  // k: 牌の種類 (0〜33)。-1 なら元に戻す
+  setSame(k) { if (k === sameK) return; sameK = k; if (ready && host) { paintSame(); draw(); } },
   fit
 };
 window.Table3D = Table3D;
