@@ -1962,6 +1962,12 @@ JSONのみで回答: {"discard":"5m","riichi":false}  (牌表記は 1m〜9m, 1p�
     Stats.fixOldSanma();
     $('#stats-btn').onclick = () => openStats(false); $('#setup-stats').onclick = () => openStats(true);
     $('#quit-btn').onclick = quitGame;
+    // 簡易設定の窓: 変えるとすぐ反映。外側を押すか Esc でも閉じる
+    const prefs = $('#prefs'), closePrefs = () => { prefs.hidden = true; };
+    $('#prefs-btn').onclick = $('#setup-prefs').onclick = () => { prefs.hidden = false; };
+    $('#prefs-close').onclick = closePrefs;
+    prefs.onclick = e => { if (e.target === prefs) closePrefs(); };
+    addEventListener('keydown', e => { if (e.key === 'Escape' && !prefs.hidden) closePrefs(); });
     $('#speed').oninput = e => { S.speedLv = +e.target.value; $('#speed-lab').textContent = speedName(S.speedLv); };
     $('#speed').onchange = e => { S.speedLv = +e.target.value; $('#speed-lab').textContent = speedName(S.speedLv); saveSettings(); };
     $('#hint').onchange = e => { S.hint = e.target.checked; saveSettings(); render(); };
